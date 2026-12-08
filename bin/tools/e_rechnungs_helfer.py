@@ -12,11 +12,11 @@ from openpyxl import load_workbook
 try: import pikepdf
 except Exception: pikepdf=None
 
-MODULE_VERSION="1.0.1"
+MODULE_VERSION="1.1.3"
 NAVY="#183B5B";BLUE="#0F6CBD";BG="#E9EFF6";GREEN="#DFF0D8";RED="#F8D7DA";GRAY="#E5E7EB"
 DB_DEFAULT=Path(r"G:\BUC\FM Anwendung\Fibu_Mate_Doc\Database\e_rechnungs_helfer.sqlite3")
 CFG_DEFAULT=Path(r"G:\BUC\FM Anwendung\Fibu_Mate_Doc\Database\e_rechnungs_helfer_config.json")
-DEFAULT_CFG={"supported_company_code":"0100","supported_company_name":"INTERSPORT Deutschland eG","original_invoice_path":r"G:\BUC\FM Anwendung\Rechnungsarchiv\Original-Rechnungen","zugferd_output_path":r"G:\BUC\FM Anwendung\Rechnungsarchiv\E-Rechnungen_erzeugt","test_output_path":r"G:\BUC\FM Anwendung\Rechnungsarchiv\Test_E-Rechnungs-Helfer","recipient_database_path":r"G:\BUC\FM Anwendung\Rechnungsarchiv\E_Rechnung_Empfaenger.xlsx","sender_email":"matthias.wagner@intersport.de","outlook_mode":"display","seller":{"name":"INTERSPORT Deutschland eG","street":"Wannenäckerstraße 50","postcode":"74078","city":"Heilbronn","country":"DE","vat_id":"DE145787599","email":"info@intersport.de","phone":"07131 288-0","iban":"DE04620500000000025470","bic":"HEISDE66XXX"}}
+DEFAULT_CFG={"supported_company_code":"0100","supported_company_name":"INTERSPORT Deutschland eG","original_invoice_path":r"G:\BUC\FM Anwendung\Rechnungsarchiv\Original-Rechnungen","zugferd_output_path":r"G:\BUC\FM Anwendung\Rechnungsarchiv\E-Rechnungen_erzeugt","test_output_path":r"G:\BUC\FM Anwendung\Rechnungsarchiv\Test_E-Rechnungs-Helfer","recipient_database_path":r"G:\BUC\FM Anwendung\Rechnungsarchiv\E_Rechnung_Empfaenger.xlsx","sender_email":"matthias.wagner@intersport.de","outlook_mode":"display","zugferd_profile":"EN16931","require_schematron":True,"mustang_validator_jar":"","seller":{"name":"INTERSPORT Deutschland eG","street":"Wannenäckerstraße 50","postcode":"74078","city":"Heilbronn","country":"DE","vat_id":"DE145787599","email":"info@intersport.de","phone":"07131 288-0","iban":"DE04620500000000025470","bic":"HEISDE66XXX"}}
 
 def _fallback(path):
  p=Path(path)
@@ -49,8 +49,56 @@ def de(s):
  except:return Decimal('0')
 def money(text,label):
  m=re.search(label+r'\s+([\d\.]+,\d{2})\s*EUR',text,re.I);return de(m.group(1)) if m else Decimal('0')
+UNIT_CODE={'ST':'C62','STD':'HUR','M2':'MTK'}
+def _decimal_text(value,places=2):
+ return f"{Decimal(str(value)).quantize(Decimal('1.'+'0'*places))}"
+def _split_postcode_city(value):
+ m=re.match(r'^\s*(\d{4,5})\s+(.+?)\s*$',value or '')
+ return (m.group(1),m.group(2)) if m else ('','')
+def _pdf_layout_text(doc):
+ rows=[]
+ for page in doc:
+  words=page.get_text('words')
+  groups=[]
+  for w in sorted(words,key=lambda z:(round(z[1]/3),z[0])):
+   y=(w[1]+w[3])/2
+   row=next((r for r in groups if abs(r[0]-y)<2.5),None)
+   if row is None:row=[y,[]];groups.append(row)
+   row[1].append((w[0],w[4]))
+  rows.extend(' '.join(t for _,t in sorted(vals)) for _,vals in sorted(groups,key=lambda r:r[0]))
+ return '\n'.join(rows)
+def _extract_invoice_lines(text):
+ """Extrahiert SAP-Positionszeilen; bricht bei unvollständiger Erkennung hart ab."""
+ lines=[];pending=None
+ row_re=re.compile(r'^\s*(\d{4,18})\s+(.+?)\s+([\d.,]+)\s+(ST|STD|M2)\s+([\d.]+,\d{2})\s+(?:([\d.,]+)\s+)?([\d.]+,\d{2})\s+EUR\s+(0|7|19)%\s*$')
+ for raw in text.splitlines():
+  line=' '.join(raw.split())
+  m=row_re.match(line)
+  if m:
+   if pending:lines.append(pending)
+   material,desc,qty,unit,price,discount,total,rate=m.groups()
+   pending={'material':material,'description':desc,'quantity':str(de(qty)),'unit':UNIT_CODE[unit],'unit_label':unit,'unit_price':str(de(price)),'line_total':str(de(total)),'tax_rate':rate,'discount_percent':str(de(discount)) if discount else '0'}
+  elif pending and line and not re.search(r'^(Material|Gesamtbetrag|\d+\s*%\s+Mehrwertsteuer|Rechnungsbetrag|Zahlbar|INTERSPORT|Telefon:|Vorstand:|Aufsichtsratsvorsitzender:|Amtsgericht:|Prüfungsverband|Kreissparkasse|BW Bank)',line,re.I):
+   if len(line)<100 and not re.search(r'Seite \d+ von|Rechnungsnummer:|Rechnungsdatum:',line,re.I): pending['description']+=' '+line
+ if pending:lines.append(pending)
+ return lines
+def _extract_buyer_address(text):
+ ls=[x.strip() for x in text.splitlines()]
+ start=next((i for i,x in enumerate(ls) if x.startswith('INTERSPORT Deutschland eG |')),None)
+ block=[]
+ if start is not None:
+  for x in ls[start+1:start+12]:
+   if not x or re.search(r'^(Seite|Ansprechpartner|Durchwahl|E-Mail)',x):continue
+   block.append(x)
+ name=block[0] if block else ''
+ pc_idx=next((i for i,x in enumerate(block) if re.search(r'\b\d{5}\s+\S+',x)),None)
+ pc=block[pc_idx] if pc_idx is not None else ''
+ street=block[pc_idx-1] if pc_idx is not None and pc_idx>0 else ''
+ extra=' '.join(block[1:pc_idx-1]) if pc_idx and pc_idx>1 else ''
+ postcode,city=_split_postcode_city(pc)
+ return {'name':name,'additional_name':extra,'street':street,'postcode':postcode,'city':city,'country':'DE'}
 def parse_pdf(path):
- doc=fitz.open(path);text='\n'.join(p.get_text('text') for p in doc);norm=' '.join(text.split())
+ doc=fitz.open(path);plain_text='\n'.join(page.get_text('text') for page in doc);text=_pdf_layout_text(doc);norm=' '.join(text.split())
  nums=list(dict.fromkeys(re.findall(r'(?:Rechnung|Rechnungsnummer:)\s*(\d{5,12})',norm,re.I)))
  if len(nums)!=1:raise ValueError('Keine eindeutige Rechnungsnummer oder Sammel-PDF erkannt.')
  if 'INTERSPORT Deutschland eG' not in norm:raise ValueError('Nicht unterstützte Gesellschaft. Version 1 unterstützt nur IDE/BuKr 0100.')
@@ -72,7 +120,12 @@ def parse_pdf(path):
  gross=money(norm,r'Rechnungsbetrag') or money(norm,r'Gesamtbetrag');doc_type='GUTSCHRIFT' if re.search(r'\bGutschrift\b',norm,re.I) and not re.search(r'mit der Gutschrift',norm,re.I) else 'RECHNUNG'
  rates=sorted(set(re.findall(r'\b(0|7|19)\s*%',norm)))
  if not rates:rates=['19']
- return {'invoice_no':inv,'invoice_date':date.group(1),'creditor_no':cred.group(1).strip(),'recipient':recipient_name,'postcode_city':pc,'net':str(net),'vat':str(vat),'gross':str(gross),'tax_rates':rates,'doc_type':doc_type,'pages':len(doc),'text':text}
+ lines=_extract_invoice_lines(text)
+ if not lines:raise ValueError('Keine vollständigen Rechnungspositionen erkannt. ZUGFeRD-Erzeugung gesperrt.')
+ line_sum=sum(Decimal(x['line_total']) for x in lines)
+ if abs(line_sum-net)>Decimal('0.01'):raise ValueError(f'Positionssumme {line_sum:.2f} stimmt nicht mit Netto {net:.2f} überein.')
+ buyer=_extract_buyer_address(plain_text);buyer['vat_id']=(re.search(r'Ihre UST-ID-Nr:?\s*([A-Z]{2}\s*\d+)',norm,re.I).group(1).replace(' ','') if re.search(r'Ihre UST-ID-Nr:?\s*([A-Z]{2}\s*\d+)',norm,re.I) else '')
+ return {'invoice_no':inv,'invoice_date':date.group(1),'creditor_no':cred.group(1).strip(),'recipient':recipient_name,'postcode_city':pc,'net':str(net),'vat':str(vat),'gross':str(gross),'tax_rates':rates,'doc_type':doc_type,'pages':len(doc),'text':text,'lines':lines,'buyer':buyer}
 def recipient_lookup(cfg,creditor):
  p=Path(cfg['recipient_database_path'])
  if not p.exists():return None,'Empfängerdatenbank nicht gefunden.'
@@ -83,47 +136,81 @@ def recipient_lookup(cfg,creditor):
   if val==str(creditor).strip() and str(row[4] or '').strip().lower()=='ja':hits.append(row)
  if len(hits)!=1:return None,('Kein aktiver Empfänger' if not hits else 'Mehrere aktive Empfänger')+' für Kreditorennummer.'
  r=hits[0];return {'name':str(r[1] or ''),'email':str(r[2] or ''),'cc':str(r[3] or '')},''
+def _facturx_data(data,cfg):
+ """EN-16931-Datenmodell für den offiziellen factur-x XML-Generator."""
+ issue=datetime.strptime(data['invoice_date'],'%d.%m.%Y')
+ buyer=data['buyer'];seller=cfg['seller'];tax_groups={}
+ invoice_lines=[]
+ for idx,line in enumerate(data['lines'],1):
+  rate=Decimal(line['tax_rate']);base=Decimal(line['line_total'])
+  tax_groups[rate]=tax_groups.get(rate,Decimal('0'))+base
+  invoice_lines.append({
+   'BT-126':str(idx),'BT-127':line['description'],'BT-155':line['material'],
+   'BT-153':line['description'],'BT-146':_decimal_text(line['unit_price']),
+   'BT-129':str(Decimal(line['quantity'])),'BT-130':line['unit'],
+   'BT-131':_decimal_text(line['line_total']),'BT-151':'S' if rate>0 else 'Z',
+   'BT-152':str(rate),
+  })
+ tax_breakdown=[]
+ for rate,base in sorted(tax_groups.items()):
+  amount=(base*rate/Decimal('100')).quantize(Decimal('0.01'))
+  tax_breakdown.append({'BT-116':_decimal_text(base),'BT-117':_decimal_text(amount),
+   'BT-118':'S' if rate>0 else 'Z','BT-119':str(rate)})
+ flat={
+  'BT-1':data['invoice_no'],'BT-2':issue,'BT-3':'381' if data['doc_type']=='GUTSCHRIFT' else '380',
+  'BT-5':'EUR','BT-20':'Zahlbar sofort nach Rechnungserhalt ohne Abzug.','BT-23':'S1',
+  'BT-27':seller['name'],'BT-31':seller['vat_id'].replace(' ',''),'BT-35':seller['street'],
+  'BT-37':seller['city'],'BT-38':seller['postcode'],'BT-40':seller['country'],
+  'BT-42':seller.get('phone',''),'BT-43':seller.get('email',''),
+  'BT-44':buyer['name'],'BT-45':buyer.get('additional_name',''),'BT-46':{None:data['creditor_no']},
+  'BT-48':buyer.get('vat_id',''),'BT-50':buyer['street'],'BT-52':buyer['city'],
+  'BT-53':buyer['postcode'],'BT-55':buyer['country'],
+  'BT-72':issue,'BT-81':'58','BT-83':data['invoice_no'],'BT-84':seller['iban'].replace(' ',''),
+  'BT-85':seller['name'],'BT-86':seller['bic'].replace(' ',''),
+  'BG-23':tax_breakdown,'BT-106':_decimal_text(data['net']),'BT-107':'0.00','BT-108':'0.00',
+  'BT-109':_decimal_text(data['net']),'BT-110':_decimal_text(data['vat']),'BT-110-1':'EUR',
+  'BT-112':_decimal_text(data['gross']),'BT-115':_decimal_text(data['gross']),'BG-25':invoice_lines,
+ }
+ # Aktuelle und ältere factur-x-Versionen unterscheiden sich bei der erwarteten
+ # Gruppierung. Explizite BG-Gruppen verhindern KeyError 'BG-4'.
+ flat.update({
+  'BG-4':{'BT-27':flat['BT-27'],'BT-31':flat['BT-31'],
+          'BG-5':{'BT-35':flat['BT-35'],'BT-37':flat['BT-37'],'BT-38':flat['BT-38'],'BT-40':flat['BT-40']},
+          'BG-6':{'BT-42':flat['BT-42'],'BT-43':flat['BT-43']}},
+  'BG-7':{'BT-44':flat['BT-44'],'BT-45':flat['BT-45'],'BT-46':flat['BT-46'],'BT-48':flat['BT-48'],
+          'BG-8':{'BT-50':flat['BT-50'],'BT-52':flat['BT-52'],'BT-53':flat['BT-53'],'BT-55':flat['BT-55']}},
+  'BG-16':{'BT-81':flat['BT-81'],'BT-83':flat['BT-83'],
+           'BG-17':[{'BT-84':flat['BT-84'],'BT-85':flat['BT-85'],'BT-86':flat['BT-86']}]},
+  'BG-22':{'BT-106':flat['BT-106'],'BT-107':flat['BT-107'],'BT-108':flat['BT-108'],
+           'BT-109':flat['BT-109'],'BT-110':flat['BT-110'],'BT-110-1':flat['BT-110-1'],
+           'BT-112':flat['BT-112'],'BT-115':flat['BT-115']},
+ })
+ return flat
 def xml_invoice(data,cfg):
- ns='urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100';r=etree.Element('{%s}CrossIndustryInvoice'%ns,nsmap={'rsm':ns});ctx=etree.SubElement(r,'ExchangedDocumentContext');etree.SubElement(ctx,'GuidelineSpecifiedDocumentContextParameter').text='urn:cen.eu:en16931:2017';doc=etree.SubElement(r,'ExchangedDocument');etree.SubElement(doc,'ID').text=data['invoice_no'];etree.SubElement(doc,'TypeCode').text='381' if data['doc_type']=='GUTSCHRIFT' else '380';etree.SubElement(doc,'IssueDateTime').text=data['invoice_date'];tx=etree.SubElement(r,'SupplyChainTradeTransaction');agree=etree.SubElement(tx,'ApplicableHeaderTradeAgreement');seller=etree.SubElement(agree,'SellerTradeParty');etree.SubElement(seller,'Name').text=cfg['seller']['name'];buyer=etree.SubElement(agree,'BuyerTradeParty');etree.SubElement(buyer,'Name').text=data['recipient'];etree.SubElement(buyer,'ID').text=data['creditor_no'];sett=etree.SubElement(tx,'ApplicableHeaderTradeSettlement');etree.SubElement(sett,'InvoiceCurrencyCode').text='EUR';tot=etree.SubElement(sett,'SpecifiedTradeSettlementHeaderMonetarySummation');etree.SubElement(tot,'TaxBasisTotalAmount',currencyID='EUR').text=f"{Decimal(data['net']):.2f}";etree.SubElement(tot,'TaxTotalAmount',currencyID='EUR').text=f"{Decimal(data['vat']):.2f}";etree.SubElement(tot,'GrandTotalAmount',currencyID='EUR').text=f"{Decimal(data['gross']):.2f}";return etree.tostring(r,xml_declaration=True,encoding='UTF-8',pretty_print=True)
-def make_zugferd(src,dst,data,cfg):
- import inspect
  try:
-  import facturx
-  from facturx import generate_from_file,xml_check_xsd
+  from facturx import generate_cii_xml
  except Exception as exc:
-  raise RuntimeError('Pflichtbibliothek factur-x fehlt oder ist unvollständig. Bitte factur-x aktualisieren.') from exc
+  raise RuntimeError('factur-x >= 7.8 mit generate_cii_xml wird benötigt.') from exc
+ # Der offizielle Generator erzeugt eine zur mitgelieferten XSD passende Reihenfolge und Kardinalität.
+ return generate_cii_xml(_facturx_data(data,cfg),level='en16931')
+def _validate_pdf_container(path):
+ with pikepdf.open(path) as pdf:
+  if '/Metadata' not in pdf.Root:raise RuntimeError('PDF/A-XMP-Metadaten fehlen.')
+  if '/OutputIntents' not in pdf.Root:raise RuntimeError('PDF/A-OutputIntent fehlt.')
+  if '/AF' not in pdf.Root:raise RuntimeError('Associated Files fehlen.')
+  if 'factur-x.xml' not in pdf.attachments:raise RuntimeError('factur-x.xml fehlt.')
+  rel=getattr(pdf.attachments['factur-x.xml'],'relationship',None)
+  if str(rel) not in ('/Alternative','Alternative'):raise RuntimeError(f'AFRelationship ist {rel}, erwartet /Alternative.')
+def make_zugferd(src,dst,data,cfg):
+ try:
+  from facturx import generate_from_file,xml_check_xsd,get_xml_from_pdf
+ except Exception as exc:
+  raise RuntimeError('factur-x >= 7.8 ist nicht vollständig installiert.') from exc
  xml=xml_invoice(data,cfg);dst.parent.mkdir(parents=True,exist_ok=True)
- # XSD-Prüfung ist lokal und zwingend.
  xml_check_xsd(xml,flavor='factur-x',level='en16931')
- # Schematron-API ist versionsabhängig. Nur eine Bibliotheksversion mit lokaler
- # Schematron-Prüfung darf als VALIDIERT weiterlaufen.
- schematron=getattr(facturx,'xml_check_schematron',None)
- if schematron is None:
-  try:
-   from facturx.facturx import xml_check_schematron as schematron
-  except Exception as exc:
-   raise RuntimeError('Die installierte factur-x-Version bietet keine Schematron-Prüfung. Bitte factur-x aktualisieren.') from exc
- skw={}
- sig=inspect.signature(schematron)
- if 'flavor' in sig.parameters:skw['flavor']='factur-x'
- if 'level' in sig.parameters:skw['level']='en16931'
- if 'raise_if_http_error' in sig.parameters:skw['raise_if_http_error']=True
- elif 'saxon_server_raise_if_http_error' in sig.parameters:skw['saxon_server_raise_if_http_error']=True
- schematron(xml,**skw)
- # Ausgabe mit nur den von der installierten Version unterstützten Optionen.
- params=inspect.signature(generate_from_file).parameters
- gkw={'output_pdf_file':str(dst)}
- for key,val in {'flavor':'factur-x','level':'en16931','check_xsd':True,'check_schematron':True,'lang':'de-DE','afrelationship':'alternative'}.items():
-  if key in params:gkw[key]=val
- if 'raise_if_http_error' in params:gkw['raise_if_http_error']=True
- elif 'saxon_server_raise_if_http_error' in params:gkw['saxon_server_raise_if_http_error']=True
- generate_from_file(str(src),xml,**gkw)
- # Eingebettete XML erneut lokal prüfen.
- with pikepdf.open(dst) as pdf:
-  if 'factur-x.xml' not in pdf.attachments:raise RuntimeError('factur-x.xml fehlt im Ergebnis.')
-  embedded=pdf.attachments['factur-x.xml'].get_file().read_bytes()
- xml_check_xsd(embedded,flavor='factur-x',level='en16931')
- schematron(embedded,**skw)
+ generate_from_file(str(src),xml,output_pdf_file=str(dst),flavor='factur-x',level='en16931',check_xsd=True,check_schematron=True,lang='de-DE',afrelationship='alternative')
+ _name,embedded=get_xml_from_pdf(str(dst),check_xsd=True,check_schematron=True)
+ if not embedded:raise RuntimeError('Die eingebettete factur-x.xml konnte nicht erneut gelesen werden.')
  _validate_pdf_container(dst)
  return xml
 class PDFView(tk.Frame):
