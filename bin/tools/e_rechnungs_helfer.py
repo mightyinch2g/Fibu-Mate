@@ -6,13 +6,13 @@ from datetime import datetime
 from decimal import Decimal,InvalidOperation
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
-import fitz
+import pymupdf as fitz
 from lxml import etree
 from openpyxl import load_workbook
 try: import pikepdf
 except Exception: pikepdf=None
 
-MODULE_VERSION="1.0.0"
+MODULE_VERSION="1.0.1"
 NAVY="#183B5B";BLUE="#0F6CBD";BG="#E9EFF6";GREEN="#DFF0D8";RED="#F8D7DA";GRAY="#E5E7EB"
 DB_DEFAULT=Path(r"G:\BUC\FM Anwendung\Fibu_Mate_Doc\Database\e_rechnungs_helfer.sqlite3")
 CFG_DEFAULT=Path(r"G:\BUC\FM Anwendung\Fibu_Mate_Doc\Database\e_rechnungs_helfer_config.json")
@@ -33,7 +33,13 @@ def save_cfg(c):
  p=_fallback(CFG_DEFAULT);p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps(c,ensure_ascii=False,indent=2),encoding='utf-8')
 def _db():
  p=_fallback(DB_DEFAULT);p.parent.mkdir(parents=True,exist_ok=True);con=sqlite3.connect(p);con.row_factory=sqlite3.Row
- con.executescript('''CREATE TABLE IF NOT EXISTS batches(id TEXT PRIMARY KEY,kind TEXT,status TEXT,created_at TEXT,created_by TEXT,total INTEGER DEFAULT 0,success INTEGER DEFAULT 0,failed INTEGER DEFAULT 0);CREATE TABLE IF NOT EXISTS invoices(id TEXT PRIMARY KEY,batch_id TEXT,seq INTEGER,source_path TEXT,source_hash TEXT,invoice_no TEXT,invoice_date TEXT,creditor_no TEXT,recipient TEXT,postcode_city TEXT,user_name TEXT,doc_type TEXT,net TEXT,vat TEXT,gross TEXT,tax_rates TEXT,status TEXT,error TEXT,zugferd_path TEXT,email TEXT,draft_status TEXT,created_at TEXT);CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,entity_type TEXT,entity_id TEXT,action TEXT,details TEXT,created_at TEXT,created_by TEXT);CREATE TABLE IF NOT EXISTS counters(year INTEGER,kind TEXT,value INTEGER,PRIMARY KEY(year,kind));''');con.commit();return con
+ con.executescript('''CREATE TABLE IF NOT EXISTS batches(id TEXT PRIMARY KEY,kind TEXT,status TEXT,created_at TEXT,created_by TEXT,total INTEGER DEFAULT 0,success INTEGER DEFAULT 0,failed INTEGER DEFAULT 0);CREATE TABLE IF NOT EXISTS invoices(id TEXT PRIMARY KEY,batch_id TEXT,seq INTEGER,source_path TEXT,source_hash TEXT,invoice_no TEXT,invoice_date TEXT,creditor_no TEXT,recipient TEXT,postcode_city TEXT,user_name TEXT,doc_type TEXT,net TEXT,vat TEXT,gross TEXT,tax_rates TEXT,status TEXT,error TEXT,zugferd_path TEXT,email TEXT,draft_status TEXT,created_at TEXT);CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,entity_type TEXT,entity_id TEXT,action TEXT,details TEXT,created_at TEXT,created_by TEXT);CREATE TABLE IF NOT EXISTS counters(year INTEGER,kind TEXT,value INTEGER,PRIMARY KEY(year,kind));''')
+ # Alte Testdatenbanken werden spaltenweise migriert, ohne Daten zu verlieren.
+ expected={'draft_status':'TEXT','created_at':'TEXT'}
+ existing={r['name'] for r in con.execute('PRAGMA table_info(invoices)').fetchall()}
+ for name,typ in expected.items():
+  if name not in existing: con.execute(f'ALTER TABLE invoices ADD COLUMN {name} {typ}')
+ con.commit();return con
 def next_batch(kind,user):
  con=_db();y=datetime.now().year;con.execute('BEGIN IMMEDIATE');r=con.execute('SELECT value FROM counters WHERE year=? AND kind=?',(y,kind)).fetchone();v=(r['value'] if r else 0)+1;con.execute('INSERT OR REPLACE INTO counters VALUES(?,?,?)',(y,kind,v));bid=f"{kind}-{y}-{v:06d}";con.execute('INSERT INTO batches VALUES(?,?,?,?,?,?,?,?)',(bid,kind,'ANGELEGT',datetime.now().isoformat(timespec='seconds'),user,0,0,0));con.commit();con.close();return bid
 def audit(et,eid,action,details,user):
@@ -80,12 +86,45 @@ def recipient_lookup(cfg,creditor):
 def xml_invoice(data,cfg):
  ns='urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100';r=etree.Element('{%s}CrossIndustryInvoice'%ns,nsmap={'rsm':ns});ctx=etree.SubElement(r,'ExchangedDocumentContext');etree.SubElement(ctx,'GuidelineSpecifiedDocumentContextParameter').text='urn:cen.eu:en16931:2017';doc=etree.SubElement(r,'ExchangedDocument');etree.SubElement(doc,'ID').text=data['invoice_no'];etree.SubElement(doc,'TypeCode').text='381' if data['doc_type']=='GUTSCHRIFT' else '380';etree.SubElement(doc,'IssueDateTime').text=data['invoice_date'];tx=etree.SubElement(r,'SupplyChainTradeTransaction');agree=etree.SubElement(tx,'ApplicableHeaderTradeAgreement');seller=etree.SubElement(agree,'SellerTradeParty');etree.SubElement(seller,'Name').text=cfg['seller']['name'];buyer=etree.SubElement(agree,'BuyerTradeParty');etree.SubElement(buyer,'Name').text=data['recipient'];etree.SubElement(buyer,'ID').text=data['creditor_no'];sett=etree.SubElement(tx,'ApplicableHeaderTradeSettlement');etree.SubElement(sett,'InvoiceCurrencyCode').text='EUR';tot=etree.SubElement(sett,'SpecifiedTradeSettlementHeaderMonetarySummation');etree.SubElement(tot,'TaxBasisTotalAmount',currencyID='EUR').text=f"{Decimal(data['net']):.2f}";etree.SubElement(tot,'TaxTotalAmount',currencyID='EUR').text=f"{Decimal(data['vat']):.2f}";etree.SubElement(tot,'GrandTotalAmount',currencyID='EUR').text=f"{Decimal(data['gross']):.2f}";return etree.tostring(r,xml_declaration=True,encoding='UTF-8',pretty_print=True)
 def make_zugferd(src,dst,data,cfg):
- if pikepdf is None:raise RuntimeError('pikepdf fehlt.')
+ import inspect
+ try:
+  import facturx
+  from facturx import generate_from_file,xml_check_xsd
+ except Exception as exc:
+  raise RuntimeError('Pflichtbibliothek factur-x fehlt oder ist unvollständig. Bitte factur-x aktualisieren.') from exc
  xml=xml_invoice(data,cfg);dst.parent.mkdir(parents=True,exist_ok=True)
- with pikepdf.open(src) as pdf:
-  pdf.attachments['factur-x.xml']=xml;pdf.docinfo['/Title']=f"ZUGFeRD {data['invoice_no']}";pdf.save(dst)
- with pikepdf.open(dst) as chk:
-  if 'factur-x.xml' not in chk.attachments:raise RuntimeError('XML-Einbettung fehlgeschlagen.')
+ # XSD-Prüfung ist lokal und zwingend.
+ xml_check_xsd(xml,flavor='factur-x',level='en16931')
+ # Schematron-API ist versionsabhängig. Nur eine Bibliotheksversion mit lokaler
+ # Schematron-Prüfung darf als VALIDIERT weiterlaufen.
+ schematron=getattr(facturx,'xml_check_schematron',None)
+ if schematron is None:
+  try:
+   from facturx.facturx import xml_check_schematron as schematron
+  except Exception as exc:
+   raise RuntimeError('Die installierte factur-x-Version bietet keine Schematron-Prüfung. Bitte factur-x aktualisieren.') from exc
+ skw={}
+ sig=inspect.signature(schematron)
+ if 'flavor' in sig.parameters:skw['flavor']='factur-x'
+ if 'level' in sig.parameters:skw['level']='en16931'
+ if 'raise_if_http_error' in sig.parameters:skw['raise_if_http_error']=True
+ elif 'saxon_server_raise_if_http_error' in sig.parameters:skw['saxon_server_raise_if_http_error']=True
+ schematron(xml,**skw)
+ # Ausgabe mit nur den von der installierten Version unterstützten Optionen.
+ params=inspect.signature(generate_from_file).parameters
+ gkw={'output_pdf_file':str(dst)}
+ for key,val in {'flavor':'factur-x','level':'en16931','check_xsd':True,'check_schematron':True,'lang':'de-DE','afrelationship':'alternative'}.items():
+  if key in params:gkw[key]=val
+ if 'raise_if_http_error' in params:gkw['raise_if_http_error']=True
+ elif 'saxon_server_raise_if_http_error' in params:gkw['saxon_server_raise_if_http_error']=True
+ generate_from_file(str(src),xml,**gkw)
+ # Eingebettete XML erneut lokal prüfen.
+ with pikepdf.open(dst) as pdf:
+  if 'factur-x.xml' not in pdf.attachments:raise RuntimeError('factur-x.xml fehlt im Ergebnis.')
+  embedded=pdf.attachments['factur-x.xml'].get_file().read_bytes()
+ xml_check_xsd(embedded,flavor='factur-x',level='en16931')
+ schematron(embedded,**skw)
+ _validate_pdf_container(dst)
  return xml
 class PDFView(tk.Frame):
  def __init__(self,parent):super().__init__(parent,bg='white');self.canvas=tk.Canvas(self,bg='#EFEFEF');self.canvas.pack(fill='both',expand=True);self.path=None;self.page=0;self.zoom=1.0;self.img=None;self.canvas.bind('<MouseWheel>',self._wheel)
@@ -99,37 +138,68 @@ class PDFView(tk.Frame):
   except Exception as e:self.canvas.delete('all');self.canvas.create_text(20,20,anchor='nw',text=str(e))
 class App:
  def __init__(self,host):
-  self.host=host;self.user=getattr(host,'current_user_display',None) or getattr(host,'current_user_key','Benutzer');self.cfg=load_cfg();self.items=[];self.win=tk.Toplevel(host.root);self.win.title('FiBu Mate E-Rechnungs-Helfer');self.win.state('zoomed');self.win.protocol('WM_DELETE_WINDOW',self.close);self.show_home()
+  self.host=host;self.user=getattr(host,'current_user_display',None) or getattr(host,'current_user_key','Benutzer');self.cfg=load_cfg();self.items=[];self.dirty=False;self.current_view='home';self.win=tk.Toplevel(host.root);self.win.title('FiBu Mate E-Rechnungs-Helfer');self.win.state('zoomed');self.win.protocol('WM_DELETE_WINDOW',self.close);self.win.bind('<Escape>',self.on_escape);self.apply_styles();self.show_home()
+ def apply_styles(self):
+  style=ttk.Style(self.win)
+  style.configure('Treeview',font=('Segoe UI',11),rowheight=34)
+  style.configure('Treeview.Heading',font=('Segoe UI',11,'bold'))
+  style.configure('TNotebook.Tab',font=('Segoe UI',11,'bold'),padding=(14,8))
+ def on_escape(self,event=None):
+  # Escape darf niemals Navigation oder Zurücksetzen auslösen.
+  return 'break'
+ def has_unsaved(self):
+  return bool(self.dirty)
+ def confirm_leave(self):
+  if not self.has_unsaved():return True
+  answer=messagebox.askyesnocancel('Ungespeicherte Änderungen','Der Arbeitskorb enthält ungespeicherte Änderungen.\n\nJa = Änderungen verwerfen\nNein/Abbrechen = Ansicht beibehalten')
+  if answer is True:self.dirty=False;return True
+  return False
  def clear(self):
   for w in self.win.winfo_children():w.destroy()
  def header(self,title):
-  h=tk.Frame(self.win,bg=NAVY,height=58);h.pack(fill='x');tk.Label(h,text='FiBu Mate E-Rechnungs-Helfer',bg=NAVY,fg='white',font=('Segoe UI',18,'bold')).pack(side='left',padx=20,pady=12);tk.Label(h,text=title,bg=NAVY,fg='#CFE4F5',font=('Segoe UI',12)).pack(side='left');tk.Button(h,text='Startseite',command=self.show_home).pack(side='right',padx=16)
+  h=tk.Frame(self.win,bg=NAVY,height=58);h.pack(fill='x');tk.Label(h,text='FiBu Mate E-Rechnungs-Helfer',bg=NAVY,fg='white',font=('Segoe UI',22,'bold')).pack(side='left',padx=20,pady=12);tk.Label(h,text=title,bg=NAVY,fg='#CFE4F5',font=('Segoe UI',13)).pack(side='left');tk.Button(h,text='Startseite',command=self.show_home).pack(side='right',padx=16)
  def tile(self,p,title,text,cmd):
-  f=tk.Frame(p,bg='white',bd=1,relief='solid',width=330,height=180);f.pack_propagate(False);tk.Label(f,text=title,bg='white',fg=NAVY,font=('Segoe UI',18,'bold')).pack(anchor='w',padx=18,pady=(18,8));tk.Label(f,text=text,bg='white',justify='left',font=('Segoe UI',12)).pack(anchor='w',padx=18);tk.Button(f,text='Öffnen',command=cmd,bg=BLUE,fg='white',bd=0,padx=18,pady=7).pack(anchor='w',padx=18,pady=14);return f
+  f=tk.Frame(p,bg='white',bd=1,relief='solid',width=330,height=180);f.pack_propagate(False);tk.Label(f,text=title,bg='white',fg=NAVY,font=('Segoe UI',22,'bold')).pack(anchor='w',padx=18,pady=(18,8));tk.Label(f,text=text,bg='white',justify='left',font=('Segoe UI',13)).pack(anchor='w',padx=18);tk.Button(f,text='Öffnen',command=cmd,bg=BLUE,fg='white',bd=0,padx=18,pady=7).pack(anchor='w',padx=18,pady=14);return f
  def counts(self):
   con=_db();a=con.execute("SELECT COUNT(*) c FROM invoices WHERE status='VALIDIERT'").fetchone()['c'];d=con.execute("SELECT COUNT(*) c FROM invoices WHERE draft_status='ENTWURF_ERSTELLT'").fetchone()['c'];b=con.execute("SELECT COUNT(*) c FROM batches").fetchone()['c'];con.close();return a,d,b
  def show_home(self):
-  self.clear();self.header('Startseite');a,d,b=self.counts();p=tk.Frame(self.win,bg=BG);p.pack(fill='both',expand=True,padx=45,pady=45)
+  if getattr(self,'current_view','home')!='home' and not self.confirm_leave():return
+  self.current_view='home';self.clear();self.header('Startseite');a,d,b=self.counts();p=tk.Frame(self.win,bg=BG);p.pack(fill='both',expand=True,padx=45,pady=45)
   for i,(t,x,c) in enumerate([('Konvertierung',f'Arbeitskorb: {len(self.items)}\nValidierte Rechnungen: {a}',self.show_conversion),('Versand',f'Versandbereit: {a}\nOutlook-Entwürfe: {d}',self.show_shipping),('Audit',f'Gespeicherte Batches: {b}',self.show_audit),('Einstellungen','Pfade, Stammdaten und Versender',self.show_settings)]):self.tile(p,t,x,c).grid(row=i//2,column=i%2,padx=20,pady=20,sticky='nsew')
   p.grid_columnconfigure((0,1),weight=1);p.grid_rowconfigure((0,1),weight=1)
  def table(self,parent,cols):
-  tr=ttk.Treeview(parent,columns=cols,show='headings');
-  for c,w in cols:tr.heading(c,text=c);tr.column(c,width=w,anchor='w')
-  tr.pack(fill='both',expand=True);return tr
+  frame=tk.Frame(parent,bg='white');frame.pack(fill='both',expand=True,padx=12,pady=(0,12))
+  ids=[f'c{i}' for i in range(len(cols))]
+  tr=ttk.Treeview(frame,columns=ids,show='headings',selectmode='extended')
+  for cid,(label,width) in zip(ids,cols):
+   tr.heading(cid,text=label);tr.column(cid,width=width,minwidth=45,anchor='w',stretch=True)
+  y=ttk.Scrollbar(frame,orient='vertical',command=tr.yview);x=ttk.Scrollbar(frame,orient='horizontal',command=tr.xview)
+  tr.configure(yscrollcommand=y.set,xscrollcommand=x.set);tr.grid(row=0,column=0,sticky='nsew');y.grid(row=0,column=1,sticky='ns');x.grid(row=1,column=0,sticky='ew');frame.rowconfigure(0,weight=1);frame.columnconfigure(0,weight=1)
+  return tr
+ def empty_row(self,tr,text,values_count):
+  vals=[text]+['']*(values_count-1);tr.insert('','end',iid='__empty__',values=vals,tags=('empty',));tr.tag_configure('empty',foreground='#667085')
  def show_conversion(self):
-  self.clear();self.header('Konvertierung');bar=tk.Frame(self.win,bg=BG);bar.pack(fill='x',padx=12,pady=8);tk.Button(bar,text='PDFs importieren',command=self.import_files).pack(side='left',padx=4);tk.Button(bar,text='Entfernen',command=self.remove).pack(side='left',padx=4);tk.Button(bar,text='Konvertierung starten',command=self.convert,bg='#B7E1CD').pack(side='left',padx=4)
+  self.current_view='conversion';self.clear();self.header('Konvertierung');bar=tk.Frame(self.win,bg=BG);bar.pack(fill='x',padx=18,pady=14)
+  btn={'font':('Segoe UI',12,'bold'),'padx':18,'pady':9}
+  tk.Button(bar,text='PDFs importieren',command=self.import_files,**btn).pack(side='left',padx=6);tk.Button(bar,text='Markierte entfernen',command=self.remove,**btn).pack(side='left',padx=6);tk.Button(bar,text='Konvertierung starten',command=self.convert,bg='#B7E1CD',**btn).pack(side='left',padx=6)
+  tk.Label(bar,text='Importierte PDFs werden zunächst im Arbeitskorb gesammelt. Die Batchnummer entsteht erst beim Start der Konvertierung.',bg=BG,font=('Segoe UI',11),fg='#344054').pack(side='left',padx=18)
   self.conv=self.table(self.win,[('#',45),('RE-Nr.',110),('RE-Datum',100),('RE-Empfänger',260),('PLZ + Ort',180),('Benutzer',180),('Kreditorennummer',130),('Netto',100),('USt',90),('Brutto',100),('Status',150),('Fehler/Warnung',320)]);self.refresh_conv()
  def refresh_conv(self):
   if not hasattr(self,'conv'):return
   self.conv.delete(*self.conv.get_children())
+  if not self.items:self.empty_row(self.conv,'Noch keine PDFs importiert. Über „PDFs importieren“ Dateien zum Arbeitskorb hinzufügen.',12)
   for i,x in enumerate(self.items,1):self.conv.insert('', 'end',iid=x['id'],values=(i,x.get('invoice_no'),x.get('invoice_date'),x.get('recipient'),x.get('postcode_city'),self.user,x.get('creditor_no'),x.get('net'),x.get('vat'),x.get('gross'),x.get('status'),x.get('error')))
  def import_files(self):
   for p in filedialog.askopenfilenames(filetypes=[('PDF','*.pdf')]):
    try:d=parse_pdf(p);d.update(id=uuid.uuid4().hex,path=p,status='IMPORTIERT',error='');self.items.append(d)
    except Exception as e:self.items.append({'id':uuid.uuid4().hex,'path':p,'status':'NICHT_UNTERSTÜTZT','error':str(e)})
+  if self.items:self.dirty=True
   self.refresh_conv()
  def remove(self):
-  ids=set(self.conv.selection());self.items=[x for x in self.items if x['id'] not in ids];self.refresh_conv()
+  if not hasattr(self,'conv'):return
+  ids={x for x in self.conv.selection() if x!='__empty__'}
+  if ids:self.items=[x for x in self.items if x['id'] not in ids];self.dirty=True
+  self.refresh_conv()
  def convert(self):
   selected=[x for x in self.items if x.get('status')=='IMPORTIERT']
   if not selected:return messagebox.showwarning('E-Rechnungs-Helfer','Keine importierten Rechnungen vorhanden.')
@@ -140,40 +210,53 @@ class App:
     if err:raise ValueError(err)
     dst=base/f"{x['invoice_no']}_{x['doc_type']}_ZUGFeRD.pdf";make_zugferd(Path(x['path']),dst,x,self.cfg);x.update(status='VALIDIERT',zugferd_path=str(dst),email=rec['email'],error='');ok+=1
    except Exception as e:x.update(status='FEHLERHAFT',error=str(e));bad+=1
-   con.execute('INSERT OR REPLACE INTO invoices VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(x['id'],bid,seq,x.get('path'),hashlib.sha256(Path(x['path']).read_bytes()).hexdigest(),x.get('invoice_no'),x.get('invoice_date'),x.get('creditor_no'),x.get('recipient'),x.get('postcode_city'),self.user,x.get('doc_type'),x.get('net'),x.get('vat'),x.get('gross'),json.dumps(x.get('tax_rates')),x.get('status'),x.get('error'),x.get('zugferd_path'),x.get('email'),'OFFEN',datetime.now().isoformat(timespec='seconds')))
-  con.execute('UPDATE batches SET status=?,total=?,success=?,failed=? WHERE id=?',('ABGESCHLOSSEN' if not bad else 'ABGESCHLOSSEN_MIT_FEHLERN',len(selected),ok,bad,bid));con.commit();con.close();audit('batch',bid,'CONVERTED',{'success':ok,'failed':bad},self.user);self.refresh_conv();messagebox.showinfo('E-Rechnungs-Helfer',f'{bid}: {ok} erfolgreich, {bad} fehlerhaft.')
+   con.execute('''INSERT OR REPLACE INTO invoices(id,batch_id,seq,source_path,source_hash,invoice_no,invoice_date,creditor_no,recipient,postcode_city,user_name,doc_type,net,vat,gross,tax_rates,status,error,zugferd_path,email,draft_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',(x['id'],bid,seq,x.get('path'),hashlib.sha256(Path(x['path']).read_bytes()).hexdigest(),x.get('invoice_no'),x.get('invoice_date'),x.get('creditor_no'),x.get('recipient'),x.get('postcode_city'),self.user,x.get('doc_type'),x.get('net'),x.get('vat'),x.get('gross'),json.dumps(x.get('tax_rates')),x.get('status'),x.get('error'),x.get('zugferd_path'),x.get('email'),'OFFEN',datetime.now().isoformat(timespec='seconds')))
+  con.execute('UPDATE batches SET status=?,total=?,success=?,failed=? WHERE id=?',('ABGESCHLOSSEN' if not bad else 'ABGESCHLOSSEN_MIT_FEHLERN',len(selected),ok,bad,bid));con.commit();con.close();self.dirty=False;audit('batch',bid,'CONVERTED',{'success':ok,'failed':bad},self.user);self.refresh_conv();messagebox.showinfo('E-Rechnungs-Helfer',f'{bid}: {ok} erfolgreich, {bad} fehlerhaft.')
  def show_shipping(self):
-  self.clear();self.header('Versand');top=tk.Frame(self.win,bg=BG);top.pack(fill='x',padx=10,pady=6);tk.Button(top,text='Outlook-Entwurf öffnen',command=self.create_draft,bg='#B7E1CD').pack(side='left')
+  self.current_view='shipping';self.clear();self.header('Versand');top=tk.Frame(self.win,bg=BG);top.pack(fill='x',padx=10,pady=6);tk.Button(top,text='Outlook-Entwurf öffnen',command=self.create_draft,bg='#B7E1CD',font=('Segoe UI',12,'bold'),padx=18,pady=9).pack(side='left');tk.Label(top,text='Wähle eine validierte Rechnung aus. Original und E-Rechnung werden darunter unabhängig angezeigt.',bg=BG,font=('Segoe UI',11)).pack(side='left',padx=18)
   pan=tk.PanedWindow(self.win,orient='vertical',sashwidth=6);pan.pack(fill='both',expand=True);tf=tk.Frame(pan);pan.add(tf,height=280);self.ship=self.table(tf,[('Konvertierungs-Batch',160),('RE-Nr.',110),('RE-Datum',100),('RE-Empfänger',240),('PLZ + Ort',170),('Benutzer',170),('E-Mail',240),('Status',130)]);self.ship.bind('<<TreeviewSelect>>',self.ship_select)
   pv=tk.PanedWindow(pan,orient='horizontal',sashwidth=5);pan.add(pv);l=tk.LabelFrame(pv,text='Vorschau Original-PDF');r=tk.LabelFrame(pv,text='Vorschau E-Rechnung');pv.add(l);pv.add(r);self.left=PDFView(l);self.left.pack(fill='both',expand=True);self.right=PDFView(r);self.right.pack(fill='both',expand=True)
   con=_db();rows=con.execute("SELECT * FROM invoices WHERE status='VALIDIERT' ORDER BY created_at DESC").fetchall();con.close();self.ship_rows={r['id']:dict(r) for r in rows}
+  if not rows:self.empty_row(self.ship,'Noch keine validierten E-Rechnungen vorhanden. Schließe zuerst einen Konvertierungs-Batch erfolgreich ab.',8)
   for r in rows:self.ship.insert('','end',iid=r['id'],values=(r['batch_id'],r['invoice_no'],r['invoice_date'],r['recipient'],r['postcode_city'],r['user_name'],r['email'],r['draft_status']))
  def ship_select(self,e=None):
   s=self.ship.selection();
   if s:
    r=self.ship_rows[s[0]];self.left.set(r['source_path']);self.right.set(r['zugferd_path'])
  def create_draft(self):
-  s=self.ship.selection();
-  if not s:return
+  if not hasattr(self,'ship'):return
+  s=[x for x in self.ship.selection() if x!='__empty__'];
+  if not s:return messagebox.showwarning('Versand','Bitte eine validierte Rechnung auswählen.')
   r=self.ship_rows[s[0]]
   try:
    import win32com.client
    ol=win32com.client.Dispatch('Outlook.Application');mail=ol.CreateItem(0);mail.To=r['email'];mail.Subject=f"E-Rechnung {r['invoice_no']} - INTERSPORT Deutschland eG";mail.Body=f"Guten Tag,\n\nanbei erhalten Sie unsere Rechnung {r['invoice_no']} vom {r['invoice_date']} im ZUGFeRD-Format.\n\nMit freundlichen Grüßen\nINTERSPORT Deutschland eG";mail.Attachments.Add(r['zugferd_path']);mail.Display();con=_db();con.execute("UPDATE invoices SET draft_status='ENTWURF_GEÖFFNET' WHERE id=?",(r['id'],));con.commit();con.close();audit('invoice',r['id'],'OUTLOOK_DRAFT_OPENED',{'to':r['email']},self.user)
   except Exception as e:messagebox.showerror('Outlook',str(e))
  def show_audit(self):
-  self.clear();self.header('Audit');tr=self.table(self.win,[('Batch',170),('Art',90),('Status',190),('Erstellt',170),('Benutzer',180),('Gesamt',80),('Erfolgreich',90),('Fehler',80)]);con=_db();rows=con.execute('SELECT * FROM batches ORDER BY created_at DESC').fetchall();con.close();
+  self.current_view='audit';self.clear();self.header('Audit');tr=self.table(self.win,[('Batch',170),('Art',90),('Status',190),('Erstellt',170),('Benutzer',180),('Gesamt',80),('Erfolgreich',90),('Fehler',80)]);con=_db();rows=con.execute('SELECT * FROM batches ORDER BY created_at DESC').fetchall();con.close();
+  if not rows:self.empty_row(tr,'Noch keine Konvertierungs- oder Versand-Batches vorhanden.',8)
   for r in rows:tr.insert('','end',values=(r['id'],r['kind'],r['status'],r['created_at'],r['created_by'],r['total'],r['success'],r['failed']))
  def show_settings(self):
-  self.clear();self.header('Einstellungen');f=tk.Frame(self.win,bg=BG);f.pack(fill='both',expand=True,padx=30,pady=25);self.vars={}
-  fields=[('Original-Rechnungen','original_invoice_path'),('ZUGFeRD-Ausgabe','zugferd_output_path'),('Testausgabe','test_output_path'),('Empfängerdatenbank','recipient_database_path'),('Versender-E-Mail','sender_email')]
-  for i,(label,key) in enumerate(fields):tk.Label(f,text=label,bg=BG,font=('Segoe UI',11,'bold')).grid(row=i,column=0,sticky='w',pady=8);v=tk.StringVar(value=self.cfg[key]);self.vars[key]=v;tk.Entry(f,textvariable=v,width=100).grid(row=i,column=1,sticky='ew',padx=10);tk.Button(f,text='...',command=lambda k=key:self.pick_setting(k)).grid(row=i,column=2)
-  tk.Button(f,text='Speichern',command=self.save_settings,bg='#B7E1CD',padx=20,pady=7).grid(row=len(fields),column=1,sticky='w',pady=20);f.grid_columnconfigure(1,weight=1)
+  self.current_view='settings';self.clear();self.header('Einstellungen')
+  nb=ttk.Notebook(self.win);nb.pack(fill='both',expand=True,padx=18,pady=14)
+  paths=tk.Frame(nb,bg=BG);master=tk.Frame(nb,bg=BG);nb.add(paths,text='Pfade und Versand');nb.add(master,text='IDE-Stammdaten')
+  self.vars={};fields=[('Original-Rechnungen','original_invoice_path'),('ZUGFeRD-Ausgabe','zugferd_output_path'),('Testausgabe','test_output_path'),('Empfängerdatenbank','recipient_database_path'),('Versender-E-Mail','sender_email')]
+  for i,(label,key) in enumerate(fields):
+   tk.Label(paths,text=label,bg=BG,font=('Segoe UI',12,'bold')).grid(row=i,column=0,sticky='w',pady=10);v=tk.StringVar(value=self.cfg[key]);self.vars[key]=v;tk.Entry(paths,textvariable=v,font=('Segoe UI',11),width=95).grid(row=i,column=1,sticky='ew',padx=10,ipady=6);tk.Button(paths,text='Auswählen',font=('Segoe UI',10),command=lambda k=key:self.pick_setting(k)).grid(row=i,column=2,padx=5)
+  paths.grid_columnconfigure(1,weight=1)
+  self.seller_vars={};seller_fields=[('Organisation','name'),('Straße','street'),('PLZ','postcode'),('Ort','city'),('Land','country'),('USt-ID','vat_id'),('E-Mail','email'),('Telefon','phone'),('IBAN','iban'),('BIC','bic')]
+  for i,(label,key) in enumerate(seller_fields):
+   tk.Label(master,text=label,bg=BG,font=('Segoe UI',12,'bold')).grid(row=i,column=0,sticky='w',pady=8);v=tk.StringVar(value=self.cfg.get('seller',{}).get(key,''));self.seller_vars[key]=v;tk.Entry(master,textvariable=v,font=('Segoe UI',11),width=75).grid(row=i,column=1,sticky='ew',padx=10,ipady=6)
+  master.grid_columnconfigure(1,weight=1)
+  tk.Button(self.win,text='Einstellungen speichern',command=self.save_settings,bg='#B7E1CD',font=('Segoe UI',12,'bold'),padx=22,pady=10).pack(anchor='w',padx=22,pady=(0,18))
  def pick_setting(self,key):
   p=filedialog.askopenfilename(filetypes=[('Excel','*.xlsx')]) if key=='recipient_database_path' else filedialog.askdirectory()
-  if p:self.vars[key].set(p)
+  if p:self.vars[key].set(p);self.dirty=True
  def save_settings(self):
-  for k,v in self.vars.items():self.cfg[k]=v.get().strip();save_cfg(self.cfg);messagebox.showinfo('Einstellungen','Gespeichert.')
+  for k,v in self.vars.items():self.cfg[k]=v.get().strip()
+  self.cfg['seller']={k:v.get().strip() for k,v in self.seller_vars.items()};save_cfg(self.cfg);self.dirty=False;messagebox.showinfo('Einstellungen','Einstellungen und IDE-Stammdaten wurden gespeichert.')
  def close(self):
+  if not self.confirm_leave():return
   try:self.win.destroy()
   finally:setattr(self.host,'_e_invoice_window',None)
 def render(app):
