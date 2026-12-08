@@ -364,6 +364,7 @@ ROLE_RANK = {
 ROLE_MIGRATION = {"Standard": ROLE_E1, "Administrator": ROLE_E3, "System-Administrator": ROLE_E4, OLD_ROLE_E4: ROLE_E4, "Ebene 1": ROLE_E1, "Ebene 2": ROLE_E2, "Ebene 3": ROLE_E3, "Ebene 4": ROLE_E4, "E1": ROLE_E1, "E2": ROLE_E2, "E3": ROLE_E3, "E4": ROLE_E4}
 
 TOOL_REGISTRY = {
+    "e_rechnungs_helfer": {"title": "E-Rechnungs-Helfer", "module": "bin.tools.e_rechnungs_helfer", "favorite_label": "E-Rechnungen"},
     "nike_pdf_to_excel": {"title": "Nike - PDF zu Excel", "module": "bin.tools.nike_pdf_to_excel", "favorite_label": "Nike PDF"},
     "nike_op_liste_pdf_check": {"title": "Nike - OP-Liste: Vollständigkeit PDF-Rechnungen prüfen", "module": "bin.tools.nike_op_liste_pdf_check", "favorite_label": "Nike OP PDF"},
     "invoice_pdf_collector": {"title": "Nike - Rechnungs-PDFs in Sammelordner", "module": "bin.tools.invoice_pdf_collector", "favorite_label": "Nike RE sammeln"},
@@ -371,7 +372,9 @@ TOOL_REGISTRY = {
     "supplier_invoice_afi_upload": {"title": "AFI-Upload (lokale KI)", "module": "bin.tools.supplier_invoice_afi_upload", "favorite_label": "AFI KI"},
     "afi_copilot_stable": {"title": "AFI-Kontierungs-Assistent (stabil)", "module": "bin.tools.afi_copilot_stable", "favorite_label": "AFI stabil"},
     "afi_copilot_auto": {"title": "AFI-Kontierungs-Assistent", "module": "bin.tools.afi_copilot_auto", "favorite_label": "AFI Assistent"},
-    "aramark_monatsabrechnungen_pdf_to_excel": {"title": "Aramark Monatsabrechnungen - PDF zu Excel", "module": "bin.tools.aramark_monatsabrechnungen_pdf_to_excel", "favorite_label": "Aramark Monat"},
+    "aramark_abrechnungsassistent": {"title": "Aramark-Abrechnungsassistent", "module": "bin.tools.aramark_abrechnungsassistent", "favorite_label": "Aramark"},
+    # Kompatibilitaetsalias fuer bestehende Favoriten/Menu-Konfigurationen: altes Tool startet jetzt den neuen Assistenten.
+    "aramark_monatsabrechnungen_pdf_to_excel": {"title": "Aramark-Abrechnungsassistent", "module": "bin.tools.aramark_abrechnungsassistent", "favorite_label": "Aramark"},
     "debitoren_serienbrief": {"title": "Debitoren-Serienbrief", "module": "bin.tools.debitoren_serienbrief", "favorite_label": "Debitoren SB"},
     "monthly_close": {"title": "Monatsabschluss", "module": "bin.tools.abschlusskalender", "favorite_label": "Monatsabschluss"},
     "quarterly_close": {"title": "Quartalsabschluss", "module": "bin.tools.abschlusskalender", "favorite_label": "Quartalsabschluss"},
@@ -384,6 +387,7 @@ TOOL_REGISTRY = {
 }
 
 MODULE_DESCRIPTIONS = {
+    "e_rechnungs_helfer": "Konvertiert SAP-erzeugte IDE-Rechnungen in ZUGFeRD-Dateien, ordnet Versandempfänger über Excel-Stammdaten zu, zeigt Original und E-Rechnung im Vergleich und erstellt Outlook-Entwürfe.",
     "nike_pdf_to_excel": "Mit diesem Modul lassen sich große Mengen an Nike PDF-Rechnungen in Excel ein Excel-Format ausgeben. Die auszugebenden Daten lassen sich filtern und sind individuell anpassbar.",
     "nike_op_liste_pdf_check": "Prüft die Vollständigkeit von Nike PDF-Rechnungen gegen eine OP-Liste: Rechnungsnummern aus PDF-Dateinamen werden mit Spalte B der Excel-Datei abgeglichen.",
     "monthly_close": "Interaktives Monatsabschluss-Cockpit mit Teamfortschritt, Aufgabenstatus, Fristwarnungen und Anlagen je Aufgabe.",
@@ -400,7 +404,8 @@ MODULE_DESCRIPTIONS = {
     "supplier_invoice_afi_upload": "Lokaler KI-Pilot: verarbeitet Rechnung und gewählte Kontierungs-/Stammdaten vollständig auf dem Client und exportiert die AFI-CSV.",
     "afi_copilot_stable": "Stabile Entwicklungsvariante des AFI-Kontierungs-Assistenten.",
     "afi_copilot_auto": "AFI-Kontierungs-Assistent: erzeugt prompt.txt, eine zusammengeführte Kontierungsdatei und legt die drei Copilot-Anhänge in der richtigen Reihenfolge in die Zwischenablage.",
-    "aramark_monatsabrechnungen_pdf_to_excel": "Erstellt aus einer oder mehreren Aramark-Monatsabrechnungs-PDFs eine gemeinsame Excel-Datei nach der festen Aramark-Vorlage; pro PDF entsteht eine frei benennbare eigene Umsatz-Spalte inklusive Plausibilitätsprüfung und Exportvorschau.",
+    "aramark_abrechnungsassistent": "Erstellt aus mehreren Aramark-PDF-Abrechnungen ein Copilot-Paket mit Sammel-PDF, Excel-Template und Promptdatei; inklusive Spaltentrennern, Summenprüfung und vollständiger Postenabdeckungsprüfung.",
+    "aramark_monatsabrechnungen_pdf_to_excel": "Aramark-Kompatibilitaetsalias: startet den neuen Aramark-Abrechnungsassistenten mit Copilot-Paket, Sammel-PDF, Template und Promptdatei.",
 }
 DESCRIPTION_FONT = ("Segoe UI", 11)
 DESCRIPTION_COLOR = TEXT2
@@ -896,6 +901,7 @@ class FiBuMateApp:
         self.init_responsive_scaling()
         self.root.title(APP_NAME)
         self.root.protocol("WM_DELETE_WINDOW", self.confirm_exit)
+        self.root.bind("<Alt-F4>", self._handle_alt_f4, add=False)
         self._install_modal_toplevel_patch()
         maximize_window(self.root)
         self.page_history = []
@@ -3324,6 +3330,7 @@ class FiBuMateApp:
         ]
         # Menüzeile 2: Tools-Menüs
         middle_tiles = [
+            {"title": "E-Rechnungs-Helfer", "cmd": lambda: self.open_tool("e_rechnungs_helfer"), "fixed": None, "lock": False, "icon": "modules", "fold": False},
             {"title": "Tools - Hauptbuch", "cmd": lambda: self.show_page("data_prep", "Tools - Hauptbuch", True), "fixed": None, "lock": False, "icon": "pdf_xls", "fold": False},
             {"title": "Tools - Debitoren", "cmd": lambda: self.show_page("debitoren_tools", "Tools - Debitoren", True), "fixed": None, "lock": False, "icon": "modules", "fold": False},
         ]
@@ -3373,7 +3380,7 @@ class FiBuMateApp:
         modules = [
             ("Nike-Tools", "page:nike_tools"),
             ("AFI-Uploads", "page:afi_uploads"),
-            ("Aramark Monatsabrechnungen - PDF zu Excel", "aramark_monatsabrechnungen_pdf_to_excel"),
+            ("Aramark-Abrechnungsassistent", "aramark_abrechnungsassistent"),
         ]
         self.render_module_menu(modules, show_descriptions=False)
         self.draw_bottom_logo()
@@ -3916,6 +3923,10 @@ class FiBuMateApp:
 
     def handle_shift_tab(self, *_):
         if self.focusable_tiles: self.focus_index = (self.focus_index - 1) % len(self.focusable_tiles); self.focusable_tiles[self.focus_index].focus_set()
+        return "break"
+
+    def _handle_alt_f4(self, event=None):
+        self.confirm_exit()
         return "break"
 
     def confirm_exit(self):
@@ -11456,7 +11467,7 @@ def _fm472_guess_module(path):
     if 'debitor' in s and 'serien' in s:
         return 'Debitoren-Serienbrief'
     if 'aramark' in s:
-        return 'Aramark Monatsabrechnungen'
+        return 'Aramark-Abrechnungsassistent'
     if 'nike' in s:
         return 'Nike-Tools'
     if 'afi' in s or 'upload' in s:
@@ -15401,7 +15412,7 @@ except Exception:
 # - Login mit gesetztem Passwort nur nach Passwortpruefung.
 # - Passwort-Reset ab E3: alter Hash wird geloescht, Benutzer muss beim naechsten Login neu vergeben.
 # - E-Mail-Benachrichtigung automatisch via Outlook, Fallback: vorbereitete Outlook-Mail anzeigen.
-# - Passwoerter werden nie angezeigt und nur als PBKDF2-Hash gespeichert.
+# - Passwörter werden nie angezeigt und nur als PBKDF2-Hash gespeichert.
 # ------------------------------------------------------------------
 FIBU_MATE_PASSWORD_AUTH_VERSION = "0.488"
 
@@ -15525,7 +15536,7 @@ def _fm488_password_set_dialog(self, title, intro, require_old=False, old_hash=N
             info_var.set("Das alte Passwort ist nicht korrekt.")
             return
         if new_var.get() != rep_var.get():
-            info_var.set("Die beiden neuen Passwoerter stimmen nicht ueberein.")
+            info_var.set("Die beiden neuen Passwörter stimmen nicht ueberein.")
             return
         ok, msg = _fm488_password_valid(new_var.get())
         if not ok:
@@ -15764,7 +15775,7 @@ def _fm488_change_own_password(self):
         return
     auth = _fm488_normalize_auth(users[key])
     require_old = bool(auth.get("password_hash")) and not bool(auth.get("password_must_set"))
-    new_pw = _fm488_password_set_dialog(self, "Eigenes Passwort aendern", "Bitte neues Passwort vergeben. Passwoerter werden nicht angezeigt und nicht im Klartext gespeichert.", require_old=require_old, old_hash=auth.get("password_hash"))
+    new_pw = _fm488_password_set_dialog(self, "Eigenes Passwort ändern", "Bitte neues Passwort vergeben. Passwörter werden nicht angezeigt und nicht im Klartext gespeichert.", require_old=require_old, old_hash=auth.get("password_hash"))
     if not new_pw:
         return
     auth["password_hash"] = _fm488_hash_password(new_pw)
@@ -15898,7 +15909,7 @@ except Exception:
 
 
 def _fm488_render_settings_menu(self):
-    modules = [("Passwort aendern", "__change_password__"), ("Kachelfarbe", "tile_colors"), ("Benutzerverwaltung", "users"), ("Berechtigungen", "permissions"), ("Versionsverlauf", "versions")]
+    modules = [("Passwort ändern", "__change_password__"), ("Kachelfarbe", "tile_colors"), ("Benutzerverwaltung", "users"), ("Berechtigungen", "permissions"), ("Versionsverlauf", "versions")]
     if self.my_role() == ROLE_E4:
         modules.append(("Lingo", "__lingo_popup__"))
     def open_mid(mid, ttl):
@@ -15958,7 +15969,7 @@ def _fm489_is_e4_only(self):
 
 def _fm489_render_settings_menu(self):
     modules = [
-        ("Passwort aendern", "__change_password__"),
+        ("Passwort ändern", "__change_password__"),
         ("Kachelfarbe", "tile_colors"),
         ("Benutzerverwaltung", "users"),
         ("Berechtigungen", "permissions"),
@@ -16192,7 +16203,7 @@ def _fm490_is_e4_only(self):
 def _fm490_render_settings_menu(self):
     # Versionsverlauf ist bewusst NICHT enthalten; er bleibt ausschliesslich unter Informationen.
     modules = [
-        ("Passwort aendern", "__change_password__"),
+        ("Passwort ändern", "__change_password__"),
         ("Kachelfarbe", "tile_colors"),
         ("Benutzerverwaltung", "users"),
         ("Berechtigungen", "permissions"),
@@ -16428,7 +16439,7 @@ def _fm491_is_e4_only(self):
 def _fm491_render_settings_menu(self):
     # Versionsverlauf bleibt bewusst ausschliesslich unter Informationen.
     modules = [
-        ("Passwort aendern", "__change_password__"),
+        ("Passwort ändern", "__change_password__"),
         ("Kachelfarbe", "tile_colors"),
         ("Benutzerverwaltung", "users"),
         ("Berechtigungen", "permissions"),
@@ -19963,7 +19974,7 @@ FM_MODULE_MOVE_TARGETS = {
     "in_dev": "In Entwicklung",
 }
 FM_DEFAULT_MENU_MODULES = {
-    "data_prep": [("Nike-Tools", "page:nike_tools"), ("AFI-Uploads", "page:afi_uploads"), ("Aramark Monatsabrechnungen - PDF zu Excel", "aramark_monatsabrechnungen_pdf_to_excel")],
+    "data_prep": [("Nike-Tools", "page:nike_tools"), ("AFI-Uploads", "page:afi_uploads"), ("Aramark-Abrechnungsassistent", "aramark_abrechnungsassistent")],
     "nike_tools": [("Nike - PDF zu Excel", "nike_pdf_to_excel"), ("Nike - OP-Liste: Vollständigkeit PDF-Rechnungen prüfen", "nike_op_liste_pdf_check"), ("Nike - Rechnungs-PDFs in Sammelordner", "invoice_pdf_collector")],
     "afi_uploads": [("AFI-Kontierungs-Assistent", "afi_copilot_auto")],
     "debitoren_tools": [("Debitoren-Serienbrief", "debitoren_serienbrief")],
@@ -20612,10 +20623,9 @@ def _fm524_ensure_permissions_defaults(self):
         if key == SUPERUSER_KEY:
             u['permission'] = ROLE_E4
         else:
-            if current_permission == ROLE_E4:
-                u['permission'] = ROLE_E1
-            else:
-                u['permission'] = current_permission if current_permission in ROLE_ORDER else ROLE_E1
+            # E4 ist regulär vergebbar. Gültige Rollen einschließlich E4
+            # müssen beim Normalisieren unverändert erhalten bleiben.
+            u['permission'] = current_permission if current_permission in ROLE_ORDER else ROLE_E1
 
 
 def _fm524_my_role(self):
@@ -23278,7 +23288,7 @@ except Exception:
     }
 
 FM542_DEFAULT_MENU_MODULES = {
-    "data_prep": [("Nike-Tools", "page:nike_tools"), ("AFI-Uploads", "page:afi_uploads"), ("Aramark Monatsabrechnungen - PDF zu Excel", "aramark_monatsabrechnungen_pdf_to_excel")],
+    "data_prep": [("Nike-Tools", "page:nike_tools"), ("AFI-Uploads", "page:afi_uploads"), ("Aramark-Abrechnungsassistent", "aramark_abrechnungsassistent")],
     "nike_tools": [("Nike - PDF zu Excel", "nike_pdf_to_excel"), ("Nike - OP-Liste: Vollständigkeit PDF-Rechnungen prüfen", "nike_op_liste_pdf_check"), ("Nike - Rechnungs-PDFs in Sammelordner", "invoice_pdf_collector")],
     "afi_uploads": [("AFI-Kontierungs-Assistent", "afi_copilot_auto")],
     "debitoren_tools": [("Debitoren-Serienbrief", "debitoren_serienbrief")],
@@ -23540,6 +23550,968 @@ FiBuMateApp.render_closing_calendar_menu = _fm542_render_closing_calendar_menu
 FiBuMateApp.render_compliance_audit_menu = _fm542_render_compliance_audit_menu
 FiBuMateApp.render_treasury_tools_menu = _fm542_render_treasury_tools_menu
 FiBuMateApp.render_in_dev_menu = _fm542_render_in_dev_menu
+
+
+# ------------------------------------------------------------------
+# FiBu Mate Patch - Rechnungsportal PDF-Abruf im Menü Tools - Hauptbuch
+# ------------------------------------------------------------------
+try:
+    TOOL_REGISTRY.setdefault("rechnungsportal_pdf_downloader", {
+        "title": "Rechnungsportal - PDF-Abruf",
+        "module": "bin.tools.rechnungsportal_pdf_downloader",
+        "favorite_label": "Rechnungsportal"
+    })
+    _fm_rechnungsportal_tile = ("Rechnungsportal - PDF-Abruf", "rechnungsportal_pdf_downloader")
+    try:
+        FM542_DEFAULT_MENU_MODULES.setdefault("data_prep", [])
+        if not any(str(mid) == "rechnungsportal_pdf_downloader" for _title, mid in FM542_DEFAULT_MENU_MODULES.get("data_prep", [])):
+            FM542_DEFAULT_MENU_MODULES["data_prep"].append(_fm_rechnungsportal_tile)
+    except Exception:
+        pass
+    try:
+        FM_DEFAULT_MENU_MODULES.setdefault("data_prep", [])
+        if not any(str(mid) == "rechnungsportal_pdf_downloader" for _title, mid in FM_DEFAULT_MENU_MODULES.get("data_prep", [])):
+            FM_DEFAULT_MENU_MODULES["data_prep"].append(_fm_rechnungsportal_tile)
+    except Exception:
+        pass
+except Exception:
+    pass
+
+
+# ------------------------------------------------------------------
+# FiBu Mate - Modulbeschreibungen E4-Bearbeitungsmodus FINAL 2026-08-12
+# Version 0.501
+# Zweck:
+# - E4 darf Modulbeschreibungen in allen Tool-Menüs direkt per Bearbeitungsmodus ändern.
+# - Alle Tool-Untermenüs verwenden das einheitliche Kachel-links/Beschreibung-rechts-Layout.
+# - Beschreibungen werden persistent in module_descriptions.json gespeichert.
+# - E1-E3 sehen keinen Bearbeitungsmodus.
+# ------------------------------------------------------------------
+
+FM501_MODULE_DESCRIPTION_FILE = "module_descriptions.json"
+_FM501_DESC_CACHE = {"sig": None, "data": {}}
+
+try:
+    MODULE_DESCRIPTIONS.setdefault("page:nike_tools", "Bündelt die Nike-Werkzeuge für PDF-Umwandlung, OP-Listen-Prüfung und das Sammeln von Rechnungs-PDFs.")
+    MODULE_DESCRIPTIONS.setdefault("page:afi_uploads", "Bündelt die AFI-Upload- und Kontierungsassistenten für Rechnungskontierung und SAP-AFI-Upload-Vorbereitung.")
+    MODULE_DESCRIPTIONS.setdefault("page:debitoren_tools", "Bündelt Debitoren-Werkzeuge wie Serienbrief- und Kommunikationsprozesse.")
+    MODULE_DESCRIPTIONS.setdefault("page:closing_calendar", "Bündelt Abschlusskalender, Stichtagspflege und angrenzende Abschlussfunktionen.")
+    MODULE_DESCRIPTIONS.setdefault("page:compliance_audit", "Bündelt Compliance-, Steuer-, Audit- und Dokumentationsfunktionen.")
+    MODULE_DESCRIPTIONS.setdefault("page:treasury_tools", "Bündelt Treasury-Werkzeuge für Kontenumsätze, Gebührenanalysen und Bank-/Kontenstammdaten.")
+    MODULE_DESCRIPTIONS.setdefault("page:in_dev", "Sammelt Entwicklungs- und Testmodule, die noch nicht im regulären Produktivbereich stehen.")
+    MODULE_DESCRIPTIONS.setdefault("page:account_revenue_cockpit", "Kontenumsatz- und Treasury-Cockpit mit Umsatzanalyse, Transaktionsgebühren und Bank-/Kontenstammdaten.")
+except Exception:
+    pass
+
+
+def _fm501_desc_paths():
+    paths = []
+    try: paths.append(os.path.join(CENTRAL_CONFIG_DIR, FM501_MODULE_DESCRIPTION_FILE))
+    except Exception: pass
+    try: paths.append(os.path.join(SCRIPT_DIR, "config", FM501_MODULE_DESCRIPTION_FILE))
+    except Exception: pass
+    try: paths.append(os.path.join(USER_DIR, FM501_MODULE_DESCRIPTION_FILE))
+    except Exception: pass
+    out, seen = [], set()
+    for path in paths:
+        try: key = os.path.abspath(path).casefold()
+        except Exception: key = str(path).casefold()
+        if path and key not in seen:
+            seen.add(key); out.append(path)
+    return out
+
+
+def _fm501_read_json(path):
+    try:
+        if path and os.path.exists(path):
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            return data if isinstance(data, dict) else {}
+    except Exception:
+        pass
+    return {}
+
+
+def _fm501_write_json(path, data):
+    folder = os.path.dirname(path)
+    if folder: os.makedirs(folder, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
+def _fm501_desc_sig():
+    parts = []
+    for path in _fm501_desc_paths():
+        try:
+            if os.path.exists(path):
+                st = os.stat(path); parts.append(f"{path}:{st.st_mtime_ns}:{st.st_size}")
+            else:
+                parts.append(f"{path}:missing")
+        except Exception:
+            parts.append(f"{path}:error")
+    return "|".join(parts)
+
+
+def _fm501_load_overrides():
+    sig = _fm501_desc_sig()
+    if _FM501_DESC_CACHE.get("sig") == sig:
+        return dict(_FM501_DESC_CACHE.get("data") or {})
+    data = {}
+    for path in _fm501_desc_paths():
+        raw = _fm501_read_json(path)
+        desc = raw.get("descriptions", raw) if isinstance(raw, dict) else {}
+        if isinstance(desc, dict):
+            for key, value in desc.items():
+                key = str(key or "").strip()
+                if key:
+                    data[key] = str(value or "")
+    _FM501_DESC_CACHE["sig"] = sig
+    _FM501_DESC_CACHE["data"] = dict(data)
+    return data
+
+
+def _fm501_save_overrides(data):
+    clean = {str(k).strip(): str(v or "").strip() for k, v in (data or {}).items() if str(k or "").strip()}
+    errors = []
+    for path in _fm501_desc_paths():
+        try:
+            _fm501_write_json(path, {"descriptions": clean, "updated_at": datetime.now().isoformat(timespec="seconds")})
+            _FM501_DESC_CACHE["sig"] = None
+            _FM501_DESC_CACHE["data"] = dict(clean)
+            return path
+        except Exception as exc:
+            errors.append(f"{path}: {exc}")
+    raise RuntimeError("Modulbeschreibungen konnten nicht gespeichert werden:\n" + "\n".join(errors))
+
+
+def _fm501_norm_desc_id(module_id):
+    return str(module_id or "").strip()
+
+
+def _fm501_description_for(module_id):
+    mid = _fm501_norm_desc_id(module_id)
+    overrides = _fm501_load_overrides()
+    if mid in overrides:
+        return overrides.get(mid, "")
+    if mid.startswith("page:"):
+        plain = mid.replace("page:", "", 1)
+        return MODULE_DESCRIPTIONS.get(mid, MODULE_DESCRIPTIONS.get(plain, ""))
+    return MODULE_DESCRIPTIONS.get(mid, "")
+
+
+def _fm501_is_e4(self):
+    try:
+        return self.role_rank(self.my_role()) >= 4
+    except Exception:
+        pass
+    try:
+        key = str(getattr(self, "current_user_key", "") or "").casefold()
+        disp = str(getattr(self, "current_user_display", "") or "").casefold()
+        return key == SUPERUSER_KEY or "wagnerm" in key or "wagnerm" in disp
+    except Exception:
+        return False
+
+
+def _fm501_toggle_description_edit_mode(self):
+    if not _fm501_is_e4(self): return
+    self.module_description_edit_mode = not bool(getattr(self, "module_description_edit_mode", False))
+    self.render_page()
+
+
+def _fm501_save_description_from_widget(self, module_id, widget):
+    if not _fm501_is_e4(self): return
+    try:
+        value = widget.get("1.0", "end-1c").strip()
+        mid = _fm501_norm_desc_id(module_id)
+        data = _fm501_load_overrides(); data[mid] = value
+        target = _fm501_save_overrides(data)
+        MODULE_DESCRIPTIONS[mid] = value
+        try: messagebox.showinfo("Modulbeschreibung", "Beschreibung gespeichert.\n\nAblage:\n" + str(target))
+        except Exception: pass
+        self.render_page()
+    except Exception as exc:
+        try: messagebox.showerror("Modulbeschreibung", "Beschreibung konnte nicht gespeichert werden:\n\n" + str(exc))
+        except Exception: pass
+
+
+def _fm501_reset_description(self, module_id):
+    if not _fm501_is_e4(self): return
+    try:
+        mid = _fm501_norm_desc_id(module_id)
+        data = _fm501_load_overrides()
+        if mid in data:
+            data.pop(mid, None); _fm501_save_overrides(data)
+        self.render_page()
+    except Exception as exc:
+        try: messagebox.showerror("Modulbeschreibung", "Standard konnte nicht wiederhergestellt werden:\n\n" + str(exc))
+        except Exception: pass
+
+
+def _fm501_draw_description_text(self, canvas, module_id, x1, y_top, width):
+    txt = _fm501_description_for(module_id)
+    if not txt: return
+    max_w = max(120, int(width) - 2 * DESCRIPTION_X_OFFSET)
+    max_h = max(ui_s(52), int(getattr(self, "_module_desc_tile_h", ui_s(130))) - 2 * DESCRIPTION_Y_OFFSET)
+    chosen = body_font(10)
+    try:
+        for size in range(max(11, ui_s(12)), 8, -1):
+            candidate = ("Segoe UI", size)
+            f = tkfont.Font(root=self.root, font=candidate)
+            words = str(txt).split() or [""]
+            line_count = 1; cur = ""
+            for word in words:
+                cand = word if not cur else cur + " " + word
+                if f.measure(cand) <= max_w: cur = cand
+                else: line_count += 1; cur = word
+            if line_count * max(1, int(f.metrics("linespace"))) <= max_h:
+                chosen = candidate; break
+    except Exception:
+        chosen = body_font(10)
+    canvas.create_text(x1 + DESCRIPTION_X_OFFSET, y_top + DESCRIPTION_Y_OFFSET, text=txt, anchor="nw", fill=DESCRIPTION_COLOR, font=chosen, width=max_w, justify="left")
+
+
+def _fm501_draw_description_editor(self, canvas, module_id, x1, y_top, width, tile_h):
+    frame = tk.Frame(canvas, bg=BG)
+    tk.Label(frame, text="Modulbeschreibung bearbeiten", bg=BG, fg=BLUE, font=body_font(9, weight="bold")).pack(anchor="w")
+    txt = tk.Text(frame, height=4, wrap="word", bg=WHITE, fg=TEXT, font=body_font(10), relief="solid", bd=1)
+    txt.pack(fill="both", expand=True, pady=(3, 5))
+    txt.insert("1.0", _fm501_description_for(module_id))
+    br = tk.Frame(frame, bg=BG); br.pack(fill="x")
+    tk.Button(br, text="Speichern", command=lambda mid=module_id, w=txt: _fm501_save_description_from_widget(self, mid, w), bg="#CFEAD6", fg=TEXT, font=body_font(9, weight="bold"), relief="solid", bd=1).pack(side="left", padx=(0, 6), ipadx=8, ipady=2)
+    tk.Button(br, text="Standard", command=lambda mid=module_id: _fm501_reset_description(self, mid), bg=WHITE, fg=TEXT, font=body_font(9), relief="solid", bd=1).pack(side="left", ipadx=8, ipady=2)
+    self.widget_items.append(frame)
+    canvas.create_window(x1 + DESCRIPTION_X_OFFSET, y_top + ui_s(8), window=frame, anchor="nw", width=max(260, int(width) - 2 * DESCRIPTION_X_OFFSET), height=max(104, int(tile_h) - ui_s(14)))
+
+
+def _fm501_draw_module_description(self, canvas, module_id, x1, y_top, width):
+    if bool(getattr(self, "module_description_edit_mode", False)) and _fm501_is_e4(self):
+        _fm501_draw_description_editor(self, canvas, module_id, x1, y_top, width, getattr(self, "_module_desc_tile_h", ui_s(130)))
+    else:
+        _fm501_draw_description_text(self, canvas, module_id, x1, y_top, width)
+
+
+def _fm501_render_module_menu(self, modules, show_descriptions=True):
+    modules = [(title, module_id) for title, module_id in modules if module_id not in HIDDEN_TOOL_IDS]
+    w, h = self.canvas.winfo_width(), self.canvas.winfo_height()
+    tile_w = max(290, min(390, int(w * 0.22)))
+    tile_h = max(126, min(170, int(h * 0.16)))
+    self._module_desc_tile_h = tile_h
+    gap = max(18, int(h * 0.025)); area_top = 132; area_bottom = max(area_top + 260, h - 92); view_h = int(area_bottom - area_top)
+    first_center_x = x_pct(w, 25); first_center_y = y_pct(h, 70)
+    left_x = max(0, first_center_x - tile_w / 2 - 8); top = max(0, first_center_y - tile_h / 2 - area_top - 8)
+    container = tk.Frame(self.root, bg=BG); self.widget_items.append(container); self.canvas.create_window(0, area_top, window=container, anchor="nw", width=w, height=view_h)
+    if _fm501_is_e4(self):
+        mode_on = bool(getattr(self, "module_description_edit_mode", False))
+        btn = tk.Button(self.root, text=("Bearbeitungsmodus: Ein" if mode_on else "Bearbeitungsmodus"), command=lambda: _fm501_toggle_description_edit_mode(self), bg=(BLUE if mode_on else WHITE), fg=(WHITE if mode_on else TEXT), font=body_font(9, weight="bold"), relief="solid", bd=1, cursor="hand2", padx=10, pady=3)
+        self.widget_items.append(btn); self.canvas.create_window(w - ui_s(28), ui_s(104), window=btn, anchor="ne")
+    canvas_w = w - left_x - 10
+    scroll_canvas = tk.Canvas(container, bg=BG, highlightthickness=0, bd=0); scroll_canvas.place(x=left_x, y=0, width=canvas_w, height=view_h)
+    content_h = top + len(modules) * (tile_h + gap) + 20; scroll_canvas.configure(scrollregion=(0, 0, canvas_w, content_h))
+    try: self.register_scroll_canvas(scroll_canvas)
+    except Exception: pass
+    desc_x1 = tile_w + 90; desc_x2 = canvas_w - 20
+    for idx, (title, module_id) in enumerate(modules):
+        y = top + idx * (tile_h + gap)
+        cmd = (lambda mid=module_id, ttl=title: self.show_page(str(mid).replace("page:", "", 1), ttl, True)) if str(module_id).startswith("page:") else ((lambda mid=module_id: self.open_tool(mid)) if module_id in TOOL_REGISTRY else self.show_placeholder)
+        tile = Tile(scroll_canvas, self, module_id, title, cmd, favorite_enabled=module_id in TOOL_REGISTRY, icon_type=self.module_icon_type(module_id))
+        tile.resize_tile(tile_w, tile_h); self.focusable_tiles.append(tile); scroll_canvas.create_window(0, y, window=tile, anchor="nw")
+        self.draw_module_description(scroll_canvas, module_id, desc_x1, y, desc_x2 - desc_x1)
+        if idx < len(modules) - 1:
+            try: self.draw_relief_line(scroll_canvas, y + tile_h + gap / 2, desc_x1, desc_x2)
+            except Exception: pass
+
+
+FiBuMateApp.draw_module_description = _fm501_draw_module_description
+FiBuMateApp.render_module_menu = _fm501_render_module_menu
+
+try:
+    _fm501_prev_init = FiBuMateApp.__init__
+    def _fm501_init(self, *args, **kwargs):
+        _fm501_prev_init(self, *args, **kwargs)
+        try:
+            self.bump_version_once("2026-08-12_v0501_module_descriptions_e4_edit", [
+                "v0.501: E4-Bearbeitungsmodus für Modulbeschreibungen in allen Tool-Menüs ergänzt.",
+                "Alle Tool-Menüs verwenden nun einheitlich das Layout Modulkachel links und Beschreibung rechts.",
+                "Modulbeschreibungen werden dauerhaft in module_descriptions.json gespeichert; E1-E3 sehen keinen Bearbeitungsmodus."
+            ])
+        except Exception:
+            pass
+    FiBuMateApp.__init__ = _fm501_init
+except Exception:
+    pass
+
+
+# ------------------------------------------------------------------
+# FiBu Mate Patch - Weiterberechnungen Rechnungsgenerator v0.502
+# ------------------------------------------------------------------
+try:
+    TOOL_REGISTRY.setdefault("weiterberechnungen_rechnungsgenerator", {
+        "title": "Weiterberechnungen - Rechnungsgenerator",
+        "module": "bin.tools.weiterberechnungen_rechnungsgenerator",
+        "favorite_label": "WB-Rechnung"
+    })
+    MODULE_DESCRIPTIONS.setdefault(
+        "weiterberechnungen_rechnungsgenerator",
+        "Erzeugt Weiterberechnungsrechnungen je Rechnungs-Nr. WB und Gesellschaft als DOCX und PDF: Einzelpositionsliste, Summen, separate Steuerzeilen je MwSt-Satz, Empfänger-Stammdaten, Negativbetrags-Abfrage sowie Rückschreiben von Datum und Nutzerinitialen in die Excel-Tabelle."
+    )
+    _fm_wb_tile = ("Weiterberechnungen - Rechnungsgenerator", "weiterberechnungen_rechnungsgenerator")
+    try:
+        FM542_DEFAULT_MENU_MODULES.setdefault("data_prep", [])
+        if not any(str(mid) == "weiterberechnungen_rechnungsgenerator" for _title, mid in FM542_DEFAULT_MENU_MODULES.get("data_prep", [])):
+            FM542_DEFAULT_MENU_MODULES["data_prep"].append(_fm_wb_tile)
+    except Exception:
+        pass
+    try:
+        FM_DEFAULT_MENU_MODULES.setdefault("data_prep", [])
+        if not any(str(mid) == "weiterberechnungen_rechnungsgenerator" for _title, mid in FM_DEFAULT_MENU_MODULES.get("data_prep", [])):
+            FM_DEFAULT_MENU_MODULES["data_prep"].append(_fm_wb_tile)
+    except Exception:
+        pass
+    try:
+        _fm_wb_prev_init = FiBuMateApp.__init__
+        def _fm_wb_init(self, *args, **kwargs):
+            _fm_wb_prev_init(self, *args, **kwargs)
+            try:
+                self.bump_version_once("2026-08-12_v0502_weiterberechnungen_rechnungsgenerator", [
+                    "v0.502: Neues Modul Tools - Hauptbuch -> Weiterberechnungen - Rechnungsgenerator ergänzt.",
+                    "Das Modul erzeugt je Rechnungs-Nr. WB und Gesellschaft eine Rechnung mit Einzelpositionsliste, Summen und separaten Steuerzeilen je MwSt-Satz.",
+                    "Empfänger und Lieferantennummer werden über den Excel-Reiter WB_Stammdaten gepflegt; DOCX und PDF werden immer erzeugt; Excel-Spalten Datum und Bildbeleg erstellt werden nach erfolgreicher Erstellung aktualisiert."
+                ])
+            except Exception:
+                pass
+        FiBuMateApp.__init__ = _fm_wb_init
+    except Exception:
+        pass
+except Exception:
+    pass
+
+
+# ------------------------------------------------------------------
+# FiBu Mate: Menücontrols, Umlaute, Exportbenutzer und Thumbnail-Vorschau
+# ------------------------------------------------------------------
+def _fm_ui_action_control(self, label, icon_type, command, right_offset):
+    color = self.current_tile_color() or BLUE
+    w, h = MINI_WIDGET_W, MINI_WIDGET_H
+    btn = tk.Canvas(self.root, width=w, height=h, bg=color, highlightthickness=0, bd=0, cursor='hand2')
+    btn._zoom_exclude = True
+    btn.create_rectangle(0, 0, w, h, fill=color, outline=color)
+    if icon_type == 'idea': self.draw_mini_bulb_icon(btn, 24, h / 2)
+    else: self.draw_mini_help_icon(btn, 24, h / 2)
+    btn.create_text(w / 2 + ui_s(7), h / 2, text=label, fill='white',
+                    font=('Segoe UI', max(8, ui_s(9)), 'bold'), anchor='center')
+    btn.bind('<Button-1>', lambda _e: command())
+    btn.bind('<Enter>', lambda _e: btn.itemconfigure('all'))
+    self.widget_items.append(btn)
+    self.canvas.create_window(self.canvas.winfo_width() - ui_s(right_offset), ui_s(8), window=btn, anchor='ne')
+
+
+def _fm_draw_suggestion_control(self):
+    if self.current_page == 'launch': return
+    _fm_ui_action_control(self, 'Änderung\nvorschlagen', 'idea', self.open_suggestion_mail, 166)
+
+
+def _fm_draw_help_control(self):
+    if self.current_page == 'launch': return
+    _fm_ui_action_control(self, 'Hilfe', 'help', self.show_help_popup, 14)
+
+
+_FM_UMLAUT_REPLACEMENTS = {
+    'Aenderung':'Änderung','Aenderungen':'Änderungen','aendern':'ändern','Aendern':'Ändern',
+    'auswaehlen':'auswählen','Auswaehlen':'Auswählen','oeffnen':'öffnen','Oeffnen':'Öffnen',
+    'loeschen':'löschen','Loeschen':'Löschen','pruefen':'prüfen','Pruefen':'Prüfen',
+    'ueber':'über','Ueber':'Über','zurueck':'zurück','Zurueck':'Zurück',
+    'fuer':'für','Fuer':'Für','koennen':'können','Koennen':'Können',
+    'ungueltig':'ungültig','verfuegbar':'verfügbar','hinzufuegen':'hinzufügen',
+    'Empfaenger':'Empfänger','Dateigroesse':'Dateigröße','groesser':'größer'
+}
+
+def _fm_correct_umlauts_in_widgets(widget):
+    try:
+        if widget.winfo_class() in ('Label','Button','Checkbutton','Radiobutton','Menubutton'):
+            text=str(widget.cget('text') or ''); new=text
+            for old,repl in _FM_UMLAUT_REPLACEMENTS.items(): new=new.replace(old,repl)
+            if new != text: widget.configure(text=new)
+    except Exception: pass
+    try:
+        for child in widget.winfo_children(): _fm_correct_umlauts_in_widgets(child)
+    except Exception: pass
+
+
+def _fm_export_user_name(app):
+    name=str(getattr(app,'current_user_display','') or '').strip()
+    if name: return name
+    key=str(getattr(app,'current_user_key','') or '').strip()
+    try:
+        data=getattr(app,'user_data',{}).get('users',{}).get(key,{})
+        name=str(data.get('display_name') or data.get('last_name') or '').strip()
+        if name: return name
+    except Exception: pass
+    env=(os.environ.get('USERNAME') or os.environ.get('USER') or '').strip()
+    if env.casefold() in ('wagnerm','matthias.wagner','matthias','wagner'): return 'Wagner'
+    return key or env or 'unbekannt'
+
+
+def _fm_office_author(path):
+    try:
+        import zipfile, xml.etree.ElementTree as ET
+        if str(path).lower().endswith(('.docx','.xlsx','.pptx')) and zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path) as z:
+                raw=z.read('docProps/core.xml')
+            root=ET.fromstring(raw)
+            for tag in ('{http://purl.org/dc/elements/1.1/}creator','{http://schemas.openxmlformats.org/package/2006/metadata/core-properties}lastModifiedBy'):
+                node=root.find(tag)
+                if node is not None and str(node.text or '').strip(): return str(node.text).strip()
+    except Exception: pass
+    return ''
+
+
+_FM_PREV_REGISTER_OUTPUT = _fm487_register_output_file
+def _fm_register_output_with_user(self, path, user=None, *args, **kwargs):
+    resolved=str(user or '').strip() or _fm_export_user_name(self)
+    return _FM_PREV_REGISTER_OUTPUT(self, path, resolved, *args, **kwargs)
+
+
+_FM_PREV_SCAN_OUTPUT = _fm487_scan_output_files
+def _fm_scan_output_with_authors(self):
+    items=_FM_PREV_SCAN_OUTPUT(self)
+    for item in items:
+        if str(item.get('user') or '').strip().casefold() in ('','unbekannt','benutzer unbekannt'):
+            author=_fm_office_author(item.get('path',''))
+            if author: item['user']=author
+    return items
+
+
+def _fm_thumbnail_pdf(canvas, path, width, title=''):
+    if not PIL_AVAILABLE: return _fm476_msg(canvas,96,width,'Vorschau',['Pillow ist nicht verfügbar.'],RED)
+    try:
+        import fitz
+        doc=fitz.open(path); page=doc.load_page(0)
+        max_w=max(260,int(width-40)); max_h=max(320,int(canvas.winfo_height()-125))
+        scale=min(2.2,max_w/max(1.0,float(page.rect.width)),max_h/max(1.0,float(page.rect.height)))
+        pix=page.get_pixmap(matrix=fitz.Matrix(scale,scale),alpha=False); doc.close()
+        img=Image.frombytes('RGB',[pix.width,pix.height],pix.samples)
+        ratio=min(max_w/img.width,max_h/img.height,1.0)
+        if ratio < 1: img=img.resize((max(1,int(img.width*ratio)),max(1,int(img.height*ratio))))
+        photo=ImageTk.PhotoImage(img); refs=getattr(canvas,'_fm472_preview_refs',[]) or []; refs.append(photo); canvas._fm472_preview_refs=refs
+        x=max(18,int((width-img.width)/2)); canvas.create_image(x,96,image=photo,anchor='nw')
+        return img.height+120
+    except Exception as exc:
+        return _fm476_msg(canvas,96,width,'Vorschau',['Thumbnail konnte nicht gerendert werden.',str(exc)],RED)
+
+
+def _fm_thumbnail_office(canvas, path, width):
+    pdf=_fm476_office_to_pdf(path)
+    if pdf: return _fm_thumbnail_pdf(canvas,pdf,width,'')
+    return _fm476_msg(canvas,96,width,'Vorschau',['Für diesen Dateityp ist keine echte Thumbnail-Vorschau verfügbar.','Microsoft Office oder LibreOffice wird zur Konvertierung benötigt.'],TEXT2)
+
+
+_FM_PREV_RENDER_PAGE_UMLAUT = FiBuMateApp.render_page
+def _fm_render_page_umlauts(self):
+    result=_FM_PREV_RENDER_PAGE_UMLAUT(self)
+    try: self.root.after_idle(lambda:_fm_correct_umlauts_in_widgets(self.root))
+    except Exception: pass
+    return result
+
+FiBuMateApp.draw_suggestion_control=_fm_draw_suggestion_control
+FiBuMateApp.draw_help_control=_fm_draw_help_control
+FiBuMateApp.render_page=_fm_render_page_umlauts
+_fm487_register_output_file=_fm_register_output_with_user
+_fm487_scan_output_files=_fm_scan_output_with_authors
+_fm472_preview_pdf=_fm_thumbnail_pdf
+_fm472_preview_office=_fm_thumbnail_office
+
+
+
+# FINAL: Headerbuttons als native Buttons im Abmelden-Design
+def _fm_final_header_native(self, text, icon_type, command, right_offset):
+    holder = tk.Frame(self.root, bg=HEADER)
+    color = self.current_tile_color() or BLUE
+    icon = tk.Canvas(holder, width=ui_s(25), height=ui_s(27), bg=color, highlightthickness=0, bd=0, cursor='hand2')
+    if icon_type == 'idea': self.draw_mini_bulb_icon(icon, ui_s(12), ui_s(13))
+    else: self.draw_mini_help_icon(icon, ui_s(12), ui_s(13))
+    icon.bind('<Button-1>', lambda _e: command())
+    icon.pack(side='left', fill='y')
+    button = tk.Button(holder, text=text, command=command, bg=color, fg='white',
+        font=body_font(10, 'bold', scale=0.75), bd=0, cursor='hand2',
+        padx=ui_s(9), pady=ui_s(4), activebackground=color, activeforeground='white')
+    button.pack(side='left', fill='y')
+    self.widget_items.append(holder)
+    self.canvas.create_window(self.canvas.winfo_width()-ui_s(right_offset), ui_s(8), window=holder, anchor='ne')
+
+def _fm_final_suggestion(self):
+    if self.current_page != 'launch':
+        _fm_final_header_native(self, 'Änderungen vorschlagen', 'idea', self.open_suggestion_mail, 166)
+
+def _fm_final_help(self):
+    if self.current_page != 'launch':
+        _fm_final_header_native(self, 'Hilfe', 'help', self.show_help_popup, 14)
+
+FiBuMateApp.draw_suggestion_control = _fm_final_suggestion
+FiBuMateApp.draw_help_control = _fm_final_help
+
+
+
+# ------------------------------------------------------------------
+# FiBu Mate v0.549 - Kontenumsatz-Cockpit Paket 1
+# Bearbeitbare Banken/Konten, Aliasregeln, sichere Neuzuordnung und Audit
+# ------------------------------------------------------------------
+FM549_VERSION = "0.549-treasury-masterdata"
+
+
+def _fm549_user(app):
+    return str(getattr(app, 'current_user_display', '') or getattr(app, 'current_user', '') or '')
+
+
+def _fm549_cols(con, table):
+    try:
+        return {str(r['name'] if hasattr(r, 'keys') else r[1]) for r in con.execute(f'PRAGMA table_info({table})')}
+    except Exception:
+        return set()
+
+
+def _fm549_init_db():
+    _fm530_init_db()
+    con=_fm501_db_connect()
+    try:
+        cur=con.cursor()
+        cur.execute('''CREATE TABLE IF NOT EXISTS treasury_bank_aliases(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, bank_id INTEGER NOT NULL,
+            alias TEXT NOT NULL COLLATE NOCASE, blz TEXT DEFAULT '', bic TEXT DEFAULT '',
+            active INTEGER DEFAULT 1, created_at TEXT, updated_at TEXT, updated_by TEXT,
+            UNIQUE(alias,blz,bic), FOREIGN KEY(bank_id) REFERENCES treasury_banks(id))''')
+        cur.execute('''CREATE TABLE IF NOT EXISTS treasury_account_aliases(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL,
+            alias TEXT NOT NULL COLLATE NOCASE, iban TEXT DEFAULT '', kontonummer TEXT DEFAULT '',
+            active INTEGER DEFAULT 1, created_at TEXT, updated_at TEXT, updated_by TEXT,
+            UNIQUE(alias,iban,kontonummer), FOREIGN KEY(account_id) REFERENCES treasury_accounts(id))''')
+        cur.execute('''CREATE TABLE IF NOT EXISTS treasury_master_audit(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, changed_at TEXT NOT NULL, changed_by TEXT,
+            entity_type TEXT NOT NULL, entity_id INTEGER, action TEXT NOT NULL,
+            field_name TEXT, old_value TEXT, new_value TEXT, affected_rows INTEGER DEFAULT 0,
+            details TEXT DEFAULT '')''')
+        for table in ('treasury_banks','treasury_accounts'):
+            cols=_fm549_cols(con,table)
+            for col,spec in (('updated_by','TEXT'),('version','INTEGER DEFAULT 1')):
+                if col not in cols:
+                    cur.execute(f'ALTER TABLE {table} ADD COLUMN {col} {spec}')
+        cur.execute('CREATE INDEX IF NOT EXISTS idx_fm549_bank_alias ON treasury_bank_aliases(alias,active)')
+        cur.execute('CREATE INDEX IF NOT EXISTS idx_fm549_account_alias ON treasury_account_aliases(alias,active)')
+        cur.execute('CREATE INDEX IF NOT EXISTS idx_fm549_audit_entity ON treasury_master_audit(entity_type,entity_id,changed_at)')
+        con.commit()
+    finally:
+        con.close()
+
+
+def _fm549_backup_db():
+    import sqlite3, os
+    from datetime import datetime
+    path=_fm501_konto_db_path()
+    if not os.path.exists(path): return ''
+    folder=os.path.join(os.path.dirname(path),'Backups')
+    os.makedirs(folder,exist_ok=True)
+    target=os.path.join(folder,'kontenauswertung_vor_stammdaten_'+datetime.now().strftime('%Y%m%d_%H%M%S_%f')+'.sqlite3')
+    src=sqlite3.connect(path); dst=sqlite3.connect(target)
+    try: src.backup(dst)
+    finally: dst.close(); src.close()
+    return target
+
+
+def _fm549_audit(cur, app, etype, eid, action, field='', old='', new='', affected=0, details=''):
+    cur.execute('''INSERT INTO treasury_master_audit
+        (changed_at,changed_by,entity_type,entity_id,action,field_name,old_value,new_value,affected_rows,details)
+        VALUES(?,?,?,?,?,?,?,?,?,?)''',
+        (datetime.now().isoformat(timespec='seconds'),_fm549_user(app),etype,eid,action,field,str(old or ''),str(new or ''),int(affected or 0),str(details or '')))
+
+
+def _fm549_require_admin(app):
+    if _ku2_can_admin(app): return True
+    messagebox.showwarning('Stammdaten','Für Änderungen an Banken und Konten ist Berechtigungsstufe E4 erforderlich.')
+    return False
+
+
+def _fm549_center(app, win, w=620, h=560):
+    try:
+        app.root.update_idletasks(); x=app.root.winfo_rootx()+max(10,(app.root.winfo_width()-w)//2); y=app.root.winfo_rooty()+max(10,(app.root.winfo_height()-h)//2)
+        win.geometry(f'{w}x{h}+{x}+{y}')
+    except Exception: win.geometry(f'{w}x{h}')
+
+
+def _fm549_form_row(parent,label,var,row,values=None,readonly=False):
+    tk.Label(parent,text=label,bg=WHITE,fg=TEXT2,font=body_font(9)).grid(row=row,column=0,sticky='w',padx=(0,12),pady=5)
+    if values is not None:
+        w=ttk.Combobox(parent,textvariable=var,values=values,state='readonly',font=body_font(10))
+    else:
+        w=tk.Entry(parent,textvariable=var,bg='#F8FAFC',fg=TEXT,font=body_font(10),relief='solid',bd=1,state='readonly' if readonly else 'normal')
+    w.grid(row=row,column=1,sticky='ew',pady=5,ipady=3); return w
+
+
+def _fm549_edit_bank(app, bank_id=None):
+    if not _fm549_require_admin(app): return
+    _fm549_init_db(); con=_fm501_db_connect()
+    try: old=dict(con.execute('SELECT * FROM treasury_banks WHERE id=?',(bank_id,)).fetchone() or {}) if bank_id else {}
+    finally: con.close()
+    win=tk.Toplevel(app.root); win.title('Bank bearbeiten' if bank_id else 'Bank anlegen'); win.configure(bg=WHITE); win.transient(app.root); win.grab_set(); _fm549_center(app,win,610,430)
+    form=tk.Frame(win,bg=WHITE); form.pack(fill='both',expand=True,padx=22,pady=18); form.columnconfigure(1,weight=1)
+    vars={k:tk.StringVar(value=str(old.get(k,'') or '')) for k in ('bankname','kurzname','bic','blz','kommentar')}; active=tk.BooleanVar(value=bool(old.get('active',1)))
+    for i,(key,label) in enumerate((('bankname','Bankname *'),('kurzname','Kurzname'),('bic','BIC'),('blz','BLZ'),('kommentar','Kommentar'))): _fm549_form_row(form,label,vars[key],i)
+    tk.Checkbutton(form,text='Aktiv',variable=active,bg=WHITE,fg=TEXT,font=body_font(10)).grid(row=5,column=1,sticky='w',pady=5)
+    info=tk.StringVar(); tk.Label(form,textvariable=info,bg=WHITE,fg='#B91C1C',font=body_font(9),wraplength=500,justify='left').grid(row=6,column=0,columnspan=2,sticky='w',pady=6)
+    def save():
+        name=vars['bankname'].get().strip()
+        if not name: info.set('Bitte einen Banknamen eingeben.'); return
+        now=datetime.now().isoformat(timespec='seconds'); con=_fm501_db_connect()
+        try:
+            cur=con.cursor()
+            dup=cur.execute('SELECT id FROM treasury_banks WHERE id<>COALESCE(?,0) AND (lower(bankname)=lower(?) OR (?<>\'\' AND blz=?)) LIMIT 1',(bank_id,name,vars['blz'].get().strip(),vars['blz'].get().strip())).fetchone()
+            if dup: info.set('Es existiert bereits eine Bank mit diesem Namen oder dieser BLZ. Bitte Datensätze zusammenführen statt duplizieren.'); return
+            vals={k:vars[k].get().strip() for k in vars}; vals['active']=1 if active.get() else 0
+            if bank_id:
+                for k,v in vals.items():
+                    if str(old.get(k,'') or '') != str(v): _fm549_audit(cur,app,'bank',bank_id,'UPDATE',k,old.get(k,''),v)
+                cur.execute('''UPDATE treasury_banks SET bankname=?,kurzname=?,bic=?,blz=?,kommentar=?,active=?,updated_at=?,updated_by=?,version=COALESCE(version,1)+1 WHERE id=?''',(vals['bankname'],vals['kurzname'],vals['bic'],vals['blz'],vals['kommentar'],vals['active'],now,_fm549_user(app),bank_id))
+            else:
+                cur.execute('''INSERT INTO treasury_banks(bankname,kurzname,bic,blz,kommentar,active,created_at,updated_at,updated_by,version) VALUES(?,?,?,?,?,?,?,?,?,1)''',(vals['bankname'],vals['kurzname'],vals['bic'],vals['blz'],vals['kommentar'],vals['active'],now,now,_fm549_user(app)))
+                _fm549_audit(cur,app,'bank',cur.lastrowid,'CREATE',new=vals['bankname'])
+            con.commit(); win.destroy(); app.render_page()
+        except Exception as exc: con.rollback(); info.set('Speichern fehlgeschlagen: '+str(exc))
+        finally: con.close()
+    bar=tk.Frame(form,bg=WHITE); bar.grid(row=7,column=0,columnspan=2,sticky='e',pady=(14,0)); tk.Button(bar,text='Abbrechen',command=win.destroy,bg=WHITE,fg=TEXT).pack(side='right',padx=5); tk.Button(bar,text='Speichern',command=save,bg='#CFEAD6',fg=TEXT,font=body_font(10,'bold')).pack(side='right')
+
+
+def _fm549_update_references(cur, account_id, old_bank, new_bank):
+    total=0
+    for table in ('ku2_transactions','fee_items','imports','closings'):
+        cols=_fm549_cols(cur.connection,table)
+        # Nur Referenzen dieses konkreten Kontos aendern.
+        if 'bank_id' not in cols or 'account_id' not in cols: continue
+        cur.execute(f'UPDATE {table} SET bank_id=? WHERE account_id=?',(new_bank,account_id))
+        total += max(0,cur.rowcount or 0)
+    return total
+
+
+def _fm549_edit_account(app, account_id=None):
+    if not _fm549_require_admin(app): return
+    _fm549_init_db(); con=_fm501_db_connect()
+    try:
+        old=dict(con.execute('SELECT * FROM treasury_accounts WHERE id=?',(account_id,)).fetchone() or {}) if account_id else {}
+        banks=[dict(r) for r in con.execute('SELECT id,bankname,kurzname,blz FROM treasury_banks WHERE active=1 OR id=? ORDER BY bankname',(old.get('bank_id',-1),))]
+    finally: con.close()
+    labels={f"{b['id']} | {b['bankname']} | BLZ {b.get('blz','') or '-'}":b['id'] for b in banks}; current=next((k for k,v in labels.items() if v==old.get('bank_id')),next(iter(labels),''))
+    win=tk.Toplevel(app.root); win.title('Konto bearbeiten' if account_id else 'Konto anlegen'); win.configure(bg=WHITE); win.transient(app.root); win.grab_set(); _fm549_center(app,win,690,560)
+    form=tk.Frame(win,bg=WHITE); form.pack(fill='both',expand=True,padx=22,pady=18); form.columnconfigure(1,weight=1)
+    bankvar=tk.StringVar(value=current); _fm549_form_row(form,'Zugeordnete Bank *',bankvar,0,list(labels))
+    vars={k:tk.StringVar(value=str(old.get(k,'') or '')) for k in ('account_name','kontonummer','iban','waehrung','sap_konto','kommentar')}; active=tk.BooleanVar(value=bool(old.get('active',1))); propagate=tk.BooleanVar(value=True)
+    for i,(key,label) in enumerate((('account_name','Kontoname *'),('kontonummer','Kontonummer'),('iban','IBAN'),('waehrung','Währung'),('sap_konto','SAP-Sachkonto'),('kommentar','Kommentar')),1): _fm549_form_row(form,label,vars[key],i)
+    tk.Checkbutton(form,text='Aktiv',variable=active,bg=WHITE,fg=TEXT,font=body_font(10)).grid(row=7,column=1,sticky='w')
+    tk.Checkbutton(form,text='Bankänderung auch auf bestehende Buchungen und Gebühren übertragen',variable=propagate,bg=WHITE,fg=TEXT,font=body_font(9),wraplength=480,justify='left').grid(row=8,column=1,sticky='w',pady=5)
+    info=tk.StringVar(); tk.Label(form,textvariable=info,bg=WHITE,fg='#B91C1C',font=body_font(9),wraplength=560,justify='left').grid(row=9,column=0,columnspan=2,sticky='w',pady=6)
+    def save():
+        name=vars['account_name'].get().strip(); bid=labels.get(bankvar.get())
+        if not name or not bid: info.set('Bitte Kontoname und Bank angeben.'); return
+        newvals={k:vars[k].get().strip() for k in vars}; newvals['active']=1 if active.get() else 0
+        bank_changed=bool(account_id and int(old.get('bank_id') or 0)!=int(bid)); backup=''
+        if bank_changed and propagate.get():
+            if not messagebox.askyesno('Bankzuordnung ändern',f"Das Konto wird einer anderen Bank zugeordnet. Bestehende Buchungen werden ebenfalls aktualisiert.\n\nAlt: Bank-ID {old.get('bank_id')}\nNeu: Bank-ID {bid}\n\nFortfahren?"): return
+            try: backup=_fm549_backup_db()
+            except Exception as exc: info.set('Sicherung fehlgeschlagen; Änderung wurde abgebrochen: '+str(exc)); return
+        con=_fm501_db_connect()
+        try:
+            cur=con.cursor(); now=datetime.now().isoformat(timespec='seconds'); affected=0
+            if account_id:
+                for k,v in {**newvals,'bank_id':bid}.items():
+                    if str(old.get(k,'') or '')!=str(v): _fm549_audit(cur,app,'account',account_id,'UPDATE',k,old.get(k,''),v)
+                cur.execute('''UPDATE treasury_accounts SET bank_id=?,account_name=?,kontonummer=?,iban=?,waehrung=?,sap_konto=?,kommentar=?,active=?,updated_at=?,updated_by=?,version=COALESCE(version,1)+1 WHERE id=?''',(bid,newvals['account_name'],newvals['kontonummer'],newvals['iban'].upper(),newvals['waehrung'].upper() or 'EUR',newvals['sap_konto'],newvals['kommentar'],newvals['active'],now,_fm549_user(app),account_id))
+                if bank_changed and propagate.get(): affected=_fm549_update_references(cur,account_id,old.get('bank_id'),bid)
+                if bank_changed: _fm549_audit(cur,app,'account',account_id,'REASSIGN_BANK','bank_id',old.get('bank_id'),bid,affected,'Backup: '+backup)
+            else:
+                cur.execute('''INSERT INTO treasury_accounts(bank_id,account_name,kontonummer,iban,waehrung,sap_konto,kommentar,active,created_at,updated_at,updated_by,version) VALUES(?,?,?,?,?,?,?,?,?,?,?,1)''',(bid,newvals['account_name'],newvals['kontonummer'],newvals['iban'].upper(),newvals['waehrung'].upper() or 'EUR',newvals['sap_konto'],newvals['kommentar'],newvals['active'],now,now,_fm549_user(app)))
+                _fm549_audit(cur,app,'account',cur.lastrowid,'CREATE',new=newvals['account_name'])
+            con.commit(); win.destroy(); app.render_page()
+            if bank_changed and propagate.get(): messagebox.showinfo('Zuordnung aktualisiert',f'{affected} referenzierende Datensätze wurden aktualisiert.\n\nSicherung:\n{backup}')
+        except Exception as exc: con.rollback(); info.set('Speichern fehlgeschlagen: '+str(exc))
+        finally: con.close()
+    bar=tk.Frame(form,bg=WHITE); bar.grid(row=10,column=0,columnspan=2,sticky='e',pady=(12,0)); tk.Button(bar,text='Abbrechen',command=win.destroy,bg=WHITE,fg=TEXT).pack(side='right',padx=5); tk.Button(bar,text='Speichern',command=save,bg='#CFEAD6',fg=TEXT,font=body_font(10,'bold')).pack(side='right')
+
+
+def _fm549_alias_dialog(app, entity_type, entity_id):
+    if not _fm549_require_admin(app): return
+    table='treasury_bank_aliases' if entity_type=='bank' else 'treasury_account_aliases'; fk='bank_id' if entity_type=='bank' else 'account_id'
+    win=tk.Toplevel(app.root); win.title('Aliasnamen verwalten'); win.configure(bg=WHITE); win.transient(app.root); win.grab_set(); _fm549_center(app,win,650,470)
+    top=tk.Frame(win,bg=WHITE); top.pack(fill='x',padx=16,pady=12); alias=tk.StringVar(); tk.Label(top,text='Neuer Import-Alias',bg=WHITE,fg=TEXT2).pack(anchor='w'); tk.Entry(top,textvariable=alias).pack(side='left',fill='x',expand=True,ipady=4,pady=4)
+    body=tk.Frame(win,bg=WHITE); body.pack(fill='both',expand=True,padx=16,pady=(0,12)); tree=ttk.Treeview(body,columns=('id','alias','active','updated_by','updated_at'),show='headings');
+    for c in tree['columns']: tree.heading(c,text=c); tree.column(c,width=100 if c!='alias' else 240)
+    tree.pack(fill='both',expand=True)
+    def reload():
+        tree.delete(*tree.get_children()); con=_fm501_db_connect()
+        try:
+            for r in con.execute(f'SELECT id,alias,active,updated_by,updated_at FROM {table} WHERE {fk}=? ORDER BY active DESC,alias',(entity_id,)): tree.insert('', 'end',values=tuple(r))
+        finally: con.close()
+    def add():
+        value=alias.get().strip()
+        if not value:return
+        con=_fm501_db_connect()
+        try:
+            cur=con.cursor(); now=datetime.now().isoformat(timespec='seconds'); cur.execute(f'INSERT INTO {table}({fk},alias,active,created_at,updated_at,updated_by) VALUES(?,?,1,?,?,?)',(entity_id,value,now,now,_fm549_user(app))); _fm549_audit(cur,app,entity_type,entity_id,'ADD_ALIAS',new=value); con.commit(); alias.set(''); reload()
+        except Exception as exc: con.rollback(); messagebox.showerror('Alias',str(exc))
+        finally: con.close()
+    def toggle():
+        sel=tree.selection()
+        if not sel:return
+        vals=tree.item(sel[0],'values'); aid=int(vals[0]); new=0 if int(vals[2]) else 1; con=_fm501_db_connect()
+        try:
+            cur=con.cursor(); cur.execute(f'UPDATE {table} SET active=?,updated_at=?,updated_by=? WHERE id=?',(new,datetime.now().isoformat(timespec='seconds'),_fm549_user(app),aid)); _fm549_audit(cur,app,entity_type,entity_id,'TOGGLE_ALIAS','active',vals[2],new); con.commit(); reload()
+        finally: con.close()
+    tk.Button(top,text='Hinzufügen',command=add,bg='#CFEAD6',fg=TEXT).pack(side='right',padx=(8,0)); bar=tk.Frame(win,bg=WHITE);bar.pack(fill='x',padx=16,pady=(0,14));tk.Button(bar,text='Aktiv/Inaktiv',command=toggle,bg=WHITE,fg=TEXT).pack(side='left');tk.Button(bar,text='Schließen',command=win.destroy,bg=WHITE,fg=TEXT).pack(side='right');reload()
+
+
+def _fm549_audit_dialog(app):
+    _fm549_init_db(); con=_fm501_db_connect()
+    try: rows=[dict(r) for r in con.execute('SELECT * FROM treasury_master_audit ORDER BY id DESC LIMIT 1000')]
+    finally: con.close()
+    win=tk.Toplevel(app.root); win.title('Stammdaten-Änderungsprotokoll'); win.configure(bg=WHITE); _fm549_center(app,win,1100,620)
+    _fm531_tree(win,['changed_at','changed_by','entity_type','entity_id','action','field_name','old_value','new_value','affected_rows','details'],rows,height=24).pack(fill='both',expand=True,padx=12,pady=12)
+
+
+def _fm549_tree(parent, columns, rows):
+    frame=tk.Frame(parent,bg=WHITE); tree=ttk.Treeview(frame,columns=columns,show='headings',height=16)
+    for c in columns: tree.heading(c,text=c); tree.column(c,width=115 if c not in ('bankname','account_name','kommentar') else 190,anchor='w')
+    for r in rows or []: tree.insert('', 'end',values=[r.get(c,'') if isinstance(r,dict) else '' for c in columns])
+    ys=ttk.Scrollbar(frame,orient='vertical',command=tree.yview);tree.configure(yscrollcommand=ys.set);tree.pack(side='left',fill='both',expand=True);ys.pack(side='right',fill='y'); return frame,tree
+
+
+def _fm549_render_master_tab(app,parent):
+    _fm549_init_db(); con=_fm501_db_connect()
+    try:
+        banks=[dict(r) for r in con.execute('SELECT * FROM treasury_banks ORDER BY active DESC,bankname')]
+        accounts=[dict(r) for r in con.execute('''SELECT a.*,b.bankname,b.blz FROM treasury_accounts a LEFT JOIN treasury_banks b ON b.id=a.bank_id ORDER BY a.active DESC,b.bankname,a.account_name''')]
+    finally: con.close()
+    try: unlinked=_fm533_unlinked_import_rows()
+    except Exception: unlinked=[]
+    top=tk.Frame(parent,bg=WHITE);top.pack(fill='x',padx=12,pady=(10,6));tk.Label(top,text='Bank- und Kontenstammdaten',bg=WHITE,fg=BLUE,font=body_font(13,'bold')).pack(side='left')
+    tk.Button(top,text='Änderungsprotokoll',command=lambda:_fm549_audit_dialog(app),bg=WHITE,fg=TEXT).pack(side='right',padx=4)
+    tk.Button(top,text='Verknüpfungen neu prüfen',command=lambda:(_fm530_sync_links(True,app),app.render_page()),bg=WHITE,fg=TEXT).pack(side='right',padx=4)
+    nb=ttk.Notebook(parent);nb.pack(fill='both',expand=True,padx=12,pady=(0,12))
+    tb=tk.Frame(nb,bg=WHITE);ta=tk.Frame(nb,bg=WHITE);tu=tk.Frame(nb,bg=WHITE);nb.add(tu,text=f'Offene Zuordnungen ({len(unlinked)})');nb.add(tb,text='Banken');nb.add(ta,text='Konten')
+    fu,tru=_fm549_tree(tu,['bank','konto','buchungen','bank_offen','konto_offen','erste_buchung','letzte_buchung'],unlinked);fu.pack(fill='both',expand=True,padx=8,pady=8)
+    fb,trb=_fm549_tree(tb,['id','bankname','kurzname','bic','blz','active','updated_by','updated_at'],banks);fb.pack(fill='both',expand=True,padx=8,pady=(4,8))
+    fa,tra=_fm549_tree(ta,['id','bank_id','bankname','blz','account_name','kontonummer','iban','waehrung','sap_konto','active','updated_by'],accounts);fa.pack(fill='both',expand=True,padx=8,pady=(4,8))
+    def selected_id(tree):
+        s=tree.selection(); return int(tree.item(s[0],'values')[0]) if s else None
+    bb=tk.Frame(tb,bg=WHITE);bb.pack(fill='x',padx=8,pady=(8,0));tk.Button(bb,text='Bank anlegen',command=lambda:_fm549_edit_bank(app),bg='#CFEAD6',fg=TEXT).pack(side='left');tk.Button(bb,text='Bearbeiten',command=lambda:_fm549_edit_bank(app,selected_id(trb)) if selected_id(trb) else None,bg=WHITE,fg=TEXT).pack(side='left',padx=5);tk.Button(bb,text='Aliasnamen',command=lambda:_fm549_alias_dialog(app,'bank',selected_id(trb)) if selected_id(trb) else None,bg=WHITE,fg=TEXT).pack(side='left');trb.bind('<Double-1>',lambda e:_fm549_edit_bank(app,selected_id(trb)) if selected_id(trb) else None)
+    ba=tk.Frame(ta,bg=WHITE);ba.pack(fill='x',padx=8,pady=(8,0));tk.Button(ba,text='Konto anlegen',command=lambda:_fm549_edit_account(app),bg='#CFEAD6',fg=TEXT).pack(side='left');tk.Button(ba,text='Bearbeiten / Bank zuordnen',command=lambda:_fm549_edit_account(app,selected_id(tra)) if selected_id(tra) else None,bg=WHITE,fg=TEXT).pack(side='left',padx=5);tk.Button(ba,text='Aliasnamen',command=lambda:_fm549_alias_dialog(app,'account',selected_id(tra)) if selected_id(tra) else None,bg=WHITE,fg=TEXT).pack(side='left');tra.bind('<Double-1>',lambda e:_fm549_edit_account(app,selected_id(tra)) if selected_id(tra) else None)
+
+
+# Aliasregeln in die bestehende automatische Import-Verknuepfung einbinden.
+_FM549_PREV_FIND_OR_CREATE = _fm530_find_or_create_bank_account
+def _fm549_find_or_create_bank_account(con, bank_text, account_text):
+    btxt=str(bank_text or '').strip(); atxt=str(account_text or '').strip()
+    try:
+        bank=con.execute("SELECT b.* FROM treasury_bank_aliases x JOIN treasury_banks b ON b.id=x.bank_id WHERE x.active=1 AND lower(x.alias)=lower(?) AND b.active=1 ORDER BY x.id LIMIT 1",(btxt,)).fetchone() if btxt else None
+        if bank:
+            bid=int(bank['id']); acc=None
+            if atxt:
+                acc=con.execute("SELECT a.* FROM treasury_account_aliases x JOIN treasury_accounts a ON a.id=x.account_id WHERE x.active=1 AND lower(x.alias)=lower(?) AND a.active=1 ORDER BY x.id LIMIT 1",(atxt,)).fetchone()
+                if not acc:
+                    acc=con.execute("SELECT * FROM treasury_accounts WHERE bank_id=? AND (lower(account_name)=lower(?) OR kontonummer=? OR upper(iban)=upper(?)) ORDER BY active DESC,id LIMIT 1",(bid,atxt,atxt,atxt)).fetchone()
+            return bid, int(acc['id']) if acc else None
+        if atxt:
+            acc=con.execute("SELECT a.* FROM treasury_account_aliases x JOIN treasury_accounts a ON a.id=x.account_id WHERE x.active=1 AND lower(x.alias)=lower(?) AND a.active=1 ORDER BY x.id LIMIT 1",(atxt,)).fetchone()
+            if acc: return int(acc['bank_id']),int(acc['id'])
+    except Exception:
+        pass
+    return _FM549_PREV_FIND_OR_CREATE(con,btxt,atxt)
+
+_fm530_find_or_create_bank_account = _fm549_find_or_create_bank_account
+
+# Aktive und historische Stammdaten-Renderer gezielt ersetzen.
+_fm531_render_master_tab = _fm549_render_master_tab
+_fm533_render_master_tab = _fm549_render_master_tab
+
+
+# ------------------------------------------------------------------
+# FiBu Mate v0.530 - stabile zentrale Berechtigungen
+# Verhindert, dass stale Clients E2/E3/E4 wieder mit E1 überschreiben.
+# ------------------------------------------------------------------
+FIBU_MATE_PERMISSION_CONCURRENCY_VERSION = "0.530-permission-concurrency"
+
+
+def _fm530_permission_time(user):
+    value=str((user or {}).get('permission_updated_at') or '').strip()
+    try: return datetime.fromisoformat(value).timestamp() if value else 0.0
+    except Exception: return 0.0
+
+
+def _fm530_merge_user_data(central, incoming):
+    central=_fm444_normalize_user_data(central or {})
+    incoming=_fm444_normalize_user_data(incoming or {})
+    merged={
+        'last_username_prefill': incoming.get('last_username_prefill',central.get('last_username_prefill','')),
+        'users':{}, 'settings':dict(central.get('settings') or {})}
+    merged['settings'].update(incoming.get('settings') or {})
+    keys=set(central.get('users') or {}) | set(incoming.get('users') or {})
+    for key in keys:
+        c=dict((central.get('users') or {}).get(key) or {})
+        i=dict((incoming.get('users') or {}).get(key) or {})
+        if c and i:
+            out=dict(c); out.update(i)
+            out['auth']=_fm516_merge_auth(c.get('auth'),i.get('auth'))
+            ct=_fm530_permission_time(c); it=_fm530_permission_time(i)
+            # Rollen sind zentrale Sicherheitsdaten. Ohne expliziten Zeitstempel
+            # darf ein alter Client den Zentralstand niemals überschreiben.
+            if ct>it or (ct==it and ct==0 and c.get('permission')):
+                out['permission']=c.get('permission',ROLE_E1)
+                if c.get('permission_updated_at'): out['permission_updated_at']=c['permission_updated_at']
+                if c.get('permission_updated_by'): out['permission_updated_by']=c['permission_updated_by']
+            elif it>=ct and i.get('permission'):
+                out['permission']=i['permission']
+        elif i: out=i
+        else: out=c
+        merged['users'][key]=out
+    return _fm444_normalize_user_data(merged)
+
+# Ab jetzt verwendet jedes generische Speichern den konfliktfesten Rollen-Merge.
+_fm516_merge_user_data = _fm530_merge_user_data
+
+
+def _fm530_update_user_atomic(app,key,display_name,first_name,email,role):
+    users=app.user_data.setdefault('users',{})
+    if key not in users:
+        messagebox.showwarning('FiBu Mate','Der gewählte Benutzer ist nicht mehr vorhanden.'); return False
+    if not _fm517_can_manage_target(app,key) and key!=getattr(app,'current_user_key',''):
+        messagebox.showwarning('FiBu Mate','Keine Berechtigung für diesen Benutzer.'); return False
+    if role not in _fm517_allowed_roles(app,key):
+        messagebox.showwarning('FiBu Mate','Diese Rolle darf nicht vergeben werden.'); return False
+    path=_fm516_central_user_path(); lock_path=path+'.lock'
+    if not _fm516_acquire_file_lock(lock_path):
+        messagebox.showerror('FiBu Mate','Die zentrale Benutzerverwaltung ist derzeit gesperrt. Bitte erneut versuchen.'); return False
+    try:
+        central=_fm516_read_user_json(path) or _fm444_default_user_data()
+        cusers=central.setdefault('users',{})
+        if key not in cusers:
+            messagebox.showwarning('FiBu Mate','Der gewählte Benutzer ist zentral nicht mehr vorhanden.'); return False
+        user=cusers[key]
+        display=' '.join(str(display_name or '').strip().split()) or user.get('display_name',key)
+        first=str(first_name or '').strip(); now=datetime.now().isoformat(timespec='seconds')
+        user['display_name']=display; user['first_name']=first
+        user['email']=str(email or '').strip()
+        user['full_name']=' '.join(x for x in (first,display) if x).strip() or display
+        user['permission']=role
+        user['permission_updated_at']=now
+        user['permission_updated_by']=str(getattr(app,'current_user_display','') or getattr(app,'current_user_key','') or '')
+        _fm488_normalize_auth(user)
+        tmp=path+'.tmp.'+str(os.getpid())
+        with open(tmp,'w',encoding='utf-8') as f:
+            json.dump(_fm444_normalize_user_data(central),f,ensure_ascii=False,indent=2); f.flush()
+            try: os.fsync(f.fileno())
+            except Exception: pass
+        os.replace(tmp,path)
+    except Exception as exc:
+        messagebox.showerror('FiBu Mate','Benutzerdaten konnten nicht zentral gespeichert werden.\n\n'+str(exc)); return False
+    finally:
+        try: os.remove(lock_path)
+        except Exception: pass
+    app.user_data=_fm516_load_user_data(app)
+    messagebox.showinfo('FiBu Mate','Benutzerdaten und Berechtigung wurden zentral gespeichert.')
+    app.render_page(); return True
+
+# Der aktive Benutzer-Bearbeitungsdialog ruft diesen globalen Namen zur Laufzeit auf.
+_fm517_update_user = _fm530_update_user_atomic
+
+
+# ------------------------------------------------------------------
+# FiBu Mate - Bereinigung entfernter Tool-Module
+# Der Tools-Ordner wurde produktiv konsolidiert. Entfernte Module duerfen weder
+# angezeigt, favorisiert noch ueber alte IDs/Seiten erneut geladen werden.
+# ------------------------------------------------------------------
+FM_REMOVED_TOOL_IDS = {
+    "enbw_strom_tanken_upload",
+    "supplier_invoice_afi_upload",
+    "afi_copilot_stable",
+    "x001_sap_test",
+    "tax_reporting",
+    "audit_cockpit",
+    "documentation_center",
+    "aramark_monatsabrechnungen_pdf_to_excel",
+    "quarterly_close",
+    "yearly_close",
+}
+FM_REMOVED_PAGE_IDS = {
+    "page:compliance_audit",
+    "compliance_audit",
+}
+
+# Registry und Beschreibungen bereinigen.
+for _fm_removed_id in FM_REMOVED_TOOL_IDS:
+    TOOL_REGISTRY.pop(_fm_removed_id, None)
+    MODULE_DESCRIPTIONS.pop(_fm_removed_id, None)
+    try:
+        ICON_FILES.pop(_fm_removed_id, None)
+    except Exception:
+        pass
+for _fm_removed_page in FM_REMOVED_PAGE_IDS:
+    MODULE_DESCRIPTIONS.pop(_fm_removed_page, None)
+
+# Die verbliebenen ausgeblendeten IDs duerfen keine entfernten Module enthalten.
+try:
+    HIDDEN_TOOL_IDS.difference_update(FM_REMOVED_TOOL_IDS)
+except Exception:
+    HIDDEN_TOOL_IDS = set(HIDDEN_TOOL_IDS or set()) - FM_REMOVED_TOOL_IDS
+
+
+def _fm_filter_removed_modules(mapping):
+    if not isinstance(mapping, dict):
+        return
+    for _fm_page, _fm_items in list(mapping.items()):
+        if not isinstance(_fm_items, (list, tuple)):
+            continue
+        mapping[_fm_page] = [
+            (_fm_title, _fm_mid) for _fm_title, _fm_mid in _fm_items
+            if str(_fm_mid) not in FM_REMOVED_TOOL_IDS
+            and str(_fm_mid) not in FM_REMOVED_PAGE_IDS
+        ]
+
+for _fm_menu_mapping_name in (
+    "FM_DEFAULT_MENU_MODULES",
+    "FM542_DEFAULT_MENU_MODULES",
+):
+    _fm_filter_removed_modules(globals().get(_fm_menu_mapping_name))
+
+# Alte Favoriten werden beim naechsten zentralen Speichern automatisch entfernt.
+_FM_REMOVED_PREV_ENSURE_DEFAULTS = FiBuMateApp.ensure_permissions_defaults
+def _fm_removed_ensure_permissions_defaults(self, _old=_FM_REMOVED_PREV_ENSURE_DEFAULTS):
+    result = _old(self)
+    try:
+        for _fm_user in self.user_data.get("users", {}).values():
+            _fm_user["favorites"] = [
+                _fm_fav for _fm_fav in (_fm_user.get("favorites") or [])
+                if _fm_fav not in FM_REMOVED_TOOL_IDS
+            ]
+    except Exception:
+        pass
+    return result
+FiBuMateApp.ensure_permissions_defaults = _fm_removed_ensure_permissions_defaults
+
+# Harte Laufzeitsperre: Auch alte Navigationseintraege oder gespeicherte
+# Favoriten koennen ein entferntes Tool nicht mehr laden.
+_FM_REMOVED_PREV_OPEN_TOOL = FiBuMateApp.open_tool
+def _fm_removed_open_tool(self, tool_id, *args, _old=_FM_REMOVED_PREV_OPEN_TOOL, **kwargs):
+    if str(tool_id) in FM_REMOVED_TOOL_IDS:
+        try:
+            self.show_page("launch", add_to_history=False)
+        except Exception:
+            pass
+        return None
+    return _old(self, tool_id, *args, **kwargs)
+FiBuMateApp.open_tool = _fm_removed_open_tool
+
+_FM_REMOVED_PREV_SHOW_PAGE = FiBuMateApp.show_page
+def _fm_removed_show_page(self, page, *args, _old=_FM_REMOVED_PREV_SHOW_PAGE, **kwargs):
+    if str(page) in FM_REMOVED_PAGE_IDS or str(page) in FM_REMOVED_TOOL_IDS:
+        return _old(self, "launch", *args, **kwargs)
+    return _old(self, page, *args, **kwargs)
+FiBuMateApp.show_page = _fm_removed_show_page
 
 if __name__ == "__main__":
     FiBuMateApp().run()
